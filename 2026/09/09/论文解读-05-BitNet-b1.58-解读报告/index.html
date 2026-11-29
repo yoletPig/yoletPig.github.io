@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一句话：不走&#39;PTQ 把 16 bit 压成 4 bit&#39;的老路，而是把 LLM 的全部权重改成三值 {-1, 0, +1}（信息量 log2(3)≈1.58 bit）并从头训练——矩阵乘法退化成整数加减法，3B 规模起追平 FP16 基…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="BitNet-b1.58 · 解读报告">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="一句话：不走&#39;PTQ 把 16 bit 压成 4 bit&#39;的老路，而是把 LLM 的全部权重改成三值 {-1, 0, +1}（信息量 log2(3)≈1.58 bit）并从头训练——矩阵乘法退化成整数加减法，3B 规模起追平 FP16 基…">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-pareto-computing-paradigm.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1b-matmul-to-addition.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-latency-memory-scaling.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig3-energy-7nm.png">
+<meta property="article:published_time" content="2026-09-09T09:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.799Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="论文">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-pareto-computing-paradigm.png">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/","path":"2026/09/09/论文解读-05-BitNet-b1.58-解读报告/","title":"BitNet-b1.58 · 解读报告"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>BitNet-b1.58 · 解读报告 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#05-bitnet-b158%E6%8A%8A-llm-%E7%9A%84%E6%AF%8F%E4%B8%AA%E6%9D%83%E9%87%8D%E9%92%89%E6%AD%BB%E5%9C%A8-1-0-1"><span class="nav-number">1.</span> <span class="nav-text"> 05 | BitNet b1.58：把 LLM 的每个权重钉死在 {-1, 0, +1}</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%AE%BA%E6%96%87%E6%A1%A3%E6%A1%88"><span class="nav-number">1.1.</span> <span class="nav-text"> 1. 论文档案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%80%9F%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text"> 2. 速览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E8%83%8C%E6%99%AF%E4%B8%8E%E5%8A%A8%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text"> 3. 背景与动机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%A0%B8%E5%BF%83%E5%88%9B%E6%96%B0%E6%8B%86%E8%A7%A3"><span class="nav-number">1.4.</span> <span class="nav-text"> 4. 核心创新拆解</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-%E6%9D%83%E9%87%8D%E4%B8%89%E5%80%BC%E5%8C%96-1-0-1%E5%8A%A0%E4%B8%80%E4%B8%AA-0%E4%BB%B7%E5%80%BC%E8%B6%85%E8%BF%87-058-bit"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 4.1 权重三值化 {-1, 0, +1}：加一个 0，价值超过 0.58 bit</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-absmean-%E9%87%8F%E5%8C%96%E5%87%BD%E6%95%B0-per-token-%E5%AF%B9%E7%A7%B0-8-bit-%E6%BF%80%E6%B4%BB"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 4.2 absmean 量化函数 + per-token 对称 8-bit 激活</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-%E8%AE%A1%E7%AE%97%E8%8C%83%E5%BC%8F%E6%94%B9%E5%8F%98%E7%9F%A9%E9%98%B5%E4%B9%98-%E6%95%B4%E6%95%B0%E5%8A%A0%E5%87%8F%E6%B3%95"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 4.3 计算范式改变：矩阵乘 → 整数加减法</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#44-%E4%BB%8E%E5%A4%B4%E8%AE%AD%E7%BB%83-llama-alike%E4%B8%BA%E4%BA%86%E8%83%BD%E8%A2%AB%E7%A4%BE%E5%8C%BA%E7%94%A8"><span class="nav-number">1.4.4.</span> <span class="nav-text"> 4.4 从头训练 + LLaMA-alike：为了&quot;能被社区用&quot;</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%96%B9%E6%B3%95%E7%BB%86%E8%8A%82%E5%85%AC%E5%BC%8F"><span class="nav-number">1.5.</span> <span class="nav-text"> 5. 方法细节（公式）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E6%9D%83%E9%87%8D%E4%B8%89%E5%80%BC%E5%8C%96absmean-%E9%87%8F%E5%8C%96%E5%87%BD%E6%95%B0%E5%8E%9F%E6%96%87-eq-1-32%E7%AC%A6%E5%8F%B7%E5%B7%B2%E5%AF%B9%E7%85%A7-pdf-%E5%8E%9F%E6%96%87"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 5.1 权重三值化：absmean 量化函数（原文 Eq. 1-3，§2，符号已对照 PDF 原文）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-%E6%BF%80%E6%B4%BB%E9%87%8F%E5%8C%96per-token-absmax-%E5%AF%B9%E7%A7%B0%E5%8C%BA%E9%97%B4%E5%8E%9F%E6%96%87-2-%E6%96%87%E5%AD%97%E6%8F%8F%E8%BF%B0-%E5%89%8D%E4%BD%9C%E5%85%AC%E5%BC%8F"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 5.2 激活量化：per-token absmax 对称区间（原文 §2 文字描述 + 前作公式）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#53-bitlinear-%E5%89%8D%E5%90%91%E4%BE%9D%E5%89%8D%E4%BD%9C-bitnet-%E8%AE%BA%E6%96%87-eqb158-%E5%8F%A3%E5%BE%84%E4%B8%8B%E6%A0%87%E6%B3%A8%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 5.3 BitLinear 前向（依前作 BitNet 论文 Eq.，b1.58 口径下标注解读视角）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#54-%E4%B8%BA%E4%BB%80%E4%B9%88%E7%9F%A9%E9%98%B5%E4%B9%98%E5%8F%AF%E4%BB%A5%E5%8F%98%E6%88%90%E5%8A%A0%E5%87%8F%E6%B3%95%E4%B8%80%E7%BB%B4%E5%B1%95%E5%BC%80"><span class="nav-number">1.5.4.</span> <span class="nav-text"> 5.4 为什么矩阵乘可以变成加减法（一维展开）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#55-%E4%B8%BA%E4%BB%80%E4%B9%88%E6%98%AF-158-bit%E4%B8%89%E9%81%93%E8%B4%A6%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92"><span class="nav-number">1.5.5.</span> <span class="nav-text"> 5.5 “为什么是 1.58 bit”：三道账（解读视角）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%AE%9E%E9%AA%8C%E8%AF%81%E6%8D%AE%E5%A4%8D%E7%9B%98"><span class="nav-number">1.6.</span> <span class="nav-text"> 6. 实验证据复盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-%E5%9B%B0%E6%83%91%E5%BA%A6%E4%B8%8E%E5%8D%95-token-%E6%88%90%E6%9C%AC%E8%AE%BA%E6%96%87%E8%A1%A8-1100b-tokens-redpajama-%E9%A2%84%E8%AE%AD%E7%BB%83fastertransformer-ladder-2-bit-kernel-%E6%B5%8B%E5%BE%97"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 6.1 困惑度与单 token 成本（论文表 1，100B tokens &#x2F; RedPajama 预训练，FasterTransformer + Ladder 2-bit kernel 测得）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-%E4%B8%8B%E6%B8%B8%E4%BB%BB%E5%8A%A1%E9%9B%B6%E6%A0%B7%E6%9C%AC%E7%B2%BE%E5%BA%A6%E8%AE%BA%E6%96%87%E8%A1%A8-2lm-evaluation-harness-%E6%B5%81%E7%A8%8B"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 6.2 下游任务零样本精度（论文表 2，lm-evaluation-harness 流程）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#63-%E6%88%90%E6%9C%AC%E6%89%A9%E5%B1%95%E6%9B%B2%E7%BA%BF7b13b70b%E8%AE%BA%E6%96%87%E5%9B%BE-2log-%E8%BD%B4"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 6.3 成本扩展曲线：7B&#x2F;13B&#x2F;70B（论文图 2，log 轴）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#64-%E5%90%9E%E5%90%90%E8%AE%BA%E6%96%87%E8%A1%A8-370b%E4%B8%A4%E5%BC%A0-80gb-a100-%E6%B5%81%E6%B0%B4%E7%BA%BF%E5%B9%B6%E8%A1%8Cseq-512batch-%E6%89%93%E6%BB%A1%E6%98%BE%E5%AD%98"><span class="nav-number">1.6.4.</span> <span class="nav-text"> 6.4 吞吐（论文表 3，70B，两张 80GB A100 + 流水线并行，seq 512，batch 打满显存）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#65-%E8%83%BD%E8%80%97%E8%AE%BA%E6%96%87%E5%9B%BE-37nm-%E8%83%BD%E8%80%97%E6%A8%A1%E5%9E%8B-hor14-zzl22-%E4%BC%B0%E7%AE%97"><span class="nav-number">1.6.5.</span> <span class="nav-text"> 6.5 能耗（论文图 3，7nm 能耗模型 [Hor14, ZZL22] 估算）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#66-2t-tokens-%E6%89%A9%E5%B1%95%E6%80%A7%E8%AE%BA%E6%96%87%E8%A1%A8-4%E5%AF%B9%E7%85%A7-stablelm-3b-%E5%90%8C%E9%85%8D%E6%96%B9-2t-%E8%AE%AD%E7%BB%83"><span class="nav-number">1.6.6.</span> <span class="nav-text"> 6.6 2T tokens 扩展性（论文表 4，对照 StableLM-3B 同配方 2T 训练）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#67-%E7%AD%89%E6%95%88-scaling-law-%E4%B8%8E%E5%90%8E%E7%BB%AD%E9%AA%8C%E8%AF%81"><span class="nav-number">1.6.7.</span> <span class="nav-text"> 6.7 等效 scaling law 与后续验证</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E5%BC%80%E6%BA%90%E4%BB%93%E5%BA%93%E5%AF%BC%E8%AF%BB"><span class="nav-number">1.7.</span> <span class="nav-text"> 7. 开源仓库导读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E5%B1%80%E9%99%90%E4%B8%8E%E4%BA%89%E8%AE%AE"><span class="nav-number">1.8.</span> <span class="nav-text"> 8. 局限与争议</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#9-%E4%B8%8E%E6%9C%AC%E7%9F%A5%E8%AF%86%E5%BA%93%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="nav-number">1.9.</span> <span class="nav-text"> 9. 与本知识库的衔接</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#10-%E9%9D%A2%E8%AF%95%E8%A7%86%E8%A7%92"><span class="nav-number">1.10.</span> <span class="nav-text"> 10. 面试视角</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%99%84%E5%9B%BE%E7%89%87%E8%B5%84%E4%BA%A7%E6%B8%85%E5%8D%95"><span class="nav-number">1.11.</span> <span class="nav-text"> 附：图片资产清单</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="BitNet-b1.58 · 解读报告 | Yoleen的博客">
+      <meta itemprop="description" content=" 一句话：不走&#39;PTQ 把 16 bit 压成 4 bit&#39;的老路，而是把 LLM 的全部权重改成三值 {-1, 0, +1}（信息量 log2(3)≈1.58 bit）并从头训练——矩阵乘法退化成整数加减法，3B 规模起追平 FP16 基…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          BitNet-b1.58 · 解读报告
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 17:00:00" itemprop="dateCreated datePublished" datetime="2026-09-09T17:00:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/" itemprop="url" rel="index"><span itemprop="name">论文解读</span></a>
+        </span>
+          ，
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/05-BitNet-b1-58/" itemprop="url" rel="index"><span itemprop="name">05-BitNet-b1.58</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>7.7k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>28 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 一句话：不走'PTQ 把 16 bit 压成 4 bit'的老路，而是把 LLM 的全部权重改成三值 {-1, 0, +1}（信息量 log2(3)≈1.58 bit）并从头训练——矩阵乘法退化成整数加减法，3B 规模起追平 FP16 基…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="05-bitnet-b158把-llm-的每个权重钉死在-1-0-1"><a class="markdownIt-Anchor" href="#05-bitnet-b158把-llm-的每个权重钉死在-1-0-1"></a> 05 | BitNet b1.58：把 LLM 的每个权重钉死在 {-1, 0, +1}</h1>
+<blockquote>
+<p><strong>一句话</strong>：不走&quot;PTQ 把 16 bit 压成 4 bit&quot;的老路，而是把 LLM 的全部权重改成三值 {-1, 0, +1}（信息量 log2(3)≈1.58 bit）并<strong>从头训练</strong>——矩阵乘法退化成整数加减法，3B 规模起追平 FP16 基线，延迟/内存/能耗全线下降，这是一次&quot;改计算范式&quot;而非&quot;压存储位数&quot;的范式挑战。</p>
+</blockquote>
+<hr />
+<h2 id="1-论文档案"><a class="markdownIt-Anchor" href="#1-论文档案"></a> 1. 论文档案</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标题</td>
+<td>The Era of 1-bit LLMs: All Large Language Models are in 1.58 Bits</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Shuming Ma*、Hongyu Wang*（共同一作）、Lingxiao Ma、Lei Wang、Wenhui Wang、Shaohan Huang、Li Dong、Ruiping Wang、Jilong Xue、Furu Wei（通讯）——除 Hongyu Wang 与 Ruiping Wang 来自中国科学院大学外，其余均为微软研究院（MSRA）</td>
+</tr>
+<tr>
+<td>发表处</td>
+<td>arXiv 预印本（v1 提交于 2024-02-27），未标注会议/期刊；正文 6 页 + 参考文献 2 页</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2402.17764">2402.17764</a></td>
+</tr>
+<tr>
+<td>开源仓库</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/microsoft/BitNet">microsoft/BitNet</a>（官方推理框架 <strong>bitnet.cpp</strong>，MIT 许可证；系统配套论文 “Bitnet.cpp: Efficient Edge Inference for Ternary LLMs”, arXiv 2502.11880）</td>
+</tr>
+<tr>
+<td>权重可得性</td>
+<td>本论文自身未发布权重；官方后续发布 <code>microsoft/BitNet-b1.58-2B-4T</code>（2.4B 参数、4T tokens 训练，GGUF 权重开源于 <code>BitNet-b1.58-2B-4T-gguf</code>）与 <code>BitNet-embedding-0.6B/270M</code>；社区有 <code>1bitLLM/bitnet_b1_58-large</code>（0.7B）、<code>1bitLLM/bitnet_b1_58-3B</code>、<code>HF1BitLLM/Llama3-8B-1.58-100B-tokens</code>、TII Falcon-E 系列等</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>提示：论文 PDF 共 8 页（正文 6 页），&quot;6 页短文&quot;指正文部分。前作 BitNet（arXiv 2310.11453）是本文的架构基础，本文的量化函数与 BitLinear 细节多处引用它。</p>
+</blockquote>
+<hr />
+<h2 id="2-速览"><a class="markdownIt-Anchor" href="#2-速览"></a> 2. 速览</h2>
+<p><strong>TL;DR</strong>：BitNet b1.58 把 LLM 中所有 <code>nn.Linear</code> 替换为 BitLinear，权重三值化 {-1, 0, +1}、激活 8-bit，<strong>从头训练</strong>。在相同模型规模与训练 tokens（100B，RedPajama）下，<strong>3B 起在困惑度与下游任务上追平 FP16 LLaMA 复现基线</strong>，同时 3B 档快 2.71×、省 3.55× 内存；70B 档快 4.10×、省 7.16× 内存、吞吐 8.9×、端到端能耗省 41.2×。</p>
+<ul>
+<li><strong>问题</strong>：LLM 推理的大头是矩阵乘法（FP16 乘加）与大权重搬运（DRAM→SRAM 带宽压力）；PTQ（SmoothQuant/AWQ/GPTQ/QuIP 等）只能&quot;压缩存储 + 换低位算术&quot;，乘法器还在，且高压缩比下精度崩塌、对既有模型是&quot;事后补救&quot;。</li>
+<li><strong>创新</strong>：① 权重三值 {-1,0,1}，在 BitNet 二值 {-1,+1} 基础上加回 0（显式特征过滤），信息量 log2(3)≈1.58 bit；② absmean 权重量化函数 + per-token absmax 的 8-bit 对称激活（去掉 zero-point）；③ 矩阵乘退化为整数加/减法（无乘法），按 7nm 能耗模型矩阵乘算术能耗省 <strong>71.4×</strong>；④ 从头训练 + LLaMA-alike 组件（RMSNorm/SwiGLU/RoPE/无 bias），可低成本接入 HF、vLLM、llama.cpp。</li>
+<li><strong>证据</strong>：100B tokens 训练的 700M~3.9B 对照实验（表 1/2：3B 起追平）；7B/13B/70B 成本扩展曲线（图 2：延迟 1.67×→4.10×，内存 2.93×→7.16×）；吞吐对照（表 3：batch 11×、吞吐 8.9×）；2T tokens 对照 StableLM-3B 全任务占优（表 4：74.34 vs 73.22）；提出&quot;等效 scaling law&quot;：13B b1.58 ≈ 3B FP16、30B ≈ 7B、70B ≈ 13B（成本效率口径）。</li>
+</ul>
+<hr />
+<h2 id="3-背景与动机"><a class="markdownIt-Anchor" href="#3-背景与动机"></a> 3. 背景与动机</h2>
+<p>这篇论文出现之前，&quot;给 LLM 提效&quot;的量化主流是<strong>后训练量化（PTQ）</strong>，论文开篇点名 SmoothQuant、OPTQ(GPTQ)、QuIP、QuIP#、AWQ 一众工作：拿一个训好的 FP16 模型，把权重/激活压到更低比特（趋势是 16 bit → 4 bit），省内存、换 INT 算术。论文的判断很直接：“post-training quantization is sub-optimal, even though it is widely used in industry LLMs”。</p>
+<p>PTQ 路线的两个天花板：</p>
+<ol>
+<li><strong>计算范式没变</strong>。无论压到 8 bit 还是 4 bit，矩阵乘仍是&quot;乘法-加法&quot;流水线：FP16/INT4 乘法器、累加器一个不少。压低位只降低单次运算能耗与存储，不改变运算的<strong>种类</strong>。</li>
+<li><strong>精度与压缩比的矛盾</strong>。训练结束时权重分布是为 FP16 定制的，事后强行离散到极低比特（2-bit 档）误差难以收拾，因此工业界普遍停在 4-bit 档。</li>
+</ol>
+<p>另一条被论文引为铺垫的路线是其前作 <strong>BitNet（2310.11453）</strong>：训练时就用二值权重 {-1, +1}，矩阵乘只涉及整数加法——“the matrix multiplication of BitNet only involves integer addition, which saves orders of energy cost”。同时论文算了一笔<strong>访存账</strong>：推理时把参数从 DRAM 搬到片上 SRAM 是大头，扩 SRAM 又比扩 DRAM 贵得多；1-bit 权重天然把&quot;容量 + 带宽&quot;两头的搬运成本一起压下来。而芯片的根本约束是功耗（“the fundamental limit to compute performance in many chips is power”），省能耗还能转化为更快的主频利用。</p>
+<p>BitNet 二值版的短板是表达力：权重只有 ±1，没有&quot;这个通道不参与&quot;的选项。本文的核心动作就是<strong>加回 0</strong>——三值 {-1, 0, +1}，配合从头训练，把 1-bit 路线从&quot;玩具&quot;推到&quot;3B 起追平 FP16&quot;。</p>
+<hr />
+<h2 id="4-核心创新拆解"><a class="markdownIt-Anchor" href="#4-核心创新拆解"></a> 4. 核心创新拆解</h2>
+<h3 id="41-权重三值化-1-0-1加一个-0价值超过-058-bit"><a class="markdownIt-Anchor" href="#41-权重三值化-1-0-1加一个-0价值超过-058-bit"></a> 4.1 权重三值化 {-1, 0, +1}：加一个 0，价值超过 0.58 bit</h3>
+<p><img src="assets/fig1-pareto-computing-paradigm.png" alt="图1：BitNet b1.58 的 Pareto 改进——同等性能下成本左移；权重矩阵与计算范式对照（论文原图）" /></p>
+<ul>
+<li><strong>是什么</strong>：LLM 每个 <code>nn.Linear</code> 的权重被约束为三值 {-1, 0, +1}。在二进制系统里表达 3 个状态需要 log2(3)≈1.585 bit，&quot;1.58-bit&quot;由此得名。</li>
+<li><strong>为什么之前不行</strong>：二值 BitNet 只有 {-1, +1}，权重无法表达&quot;置零/过滤&quot;——每个输入通道都强行参与累加，噪声通道全部计入；而普通 PTQ 三值化是&quot;事后离散&quot;，误差没人兜底。论文原话：0 的加入带来&quot;explicit support for feature filtering&quot;，显著改善 1-bit LLM 的性能。</li>
+<li><strong>怎么做到</strong>：不是对训好的模型做三值离散，而是<strong>从头训练</strong>——训练目标自己学会把哪些权重推到 0。前向用三值权重、反向用潜权重（latent weight）+ 直通估计器（STE，见前作 BitNet 论文）更新 FP16 主权重。</li>
+<li><strong>代价与权衡</strong>：&lt;3B 规模追不上 FP16（表 1：700M PPL 12.87 vs 12.33；表 2：700M 任务均分 44.3 vs 45.5），小模型容量不足以消化量化损失；且从头训练意味着<strong>必须重花一份完整预训练预算</strong>，存量 FP16 模型无法迁移。</li>
+</ul>
+<h3 id="42-absmean-量化函数-per-token-对称-8-bit-激活"><a class="markdownIt-Anchor" href="#42-absmean-量化函数-per-token-对称-8-bit-激活"></a> 4.2 absmean 量化函数 + per-token 对称 8-bit 激活</h3>
+<ul>
+<li><strong>是什么</strong>：权重量化用 absmean：先把权重矩阵除以其平均绝对值 γ，再 RoundClip 到 {-1, 0, +1}（公式见 §5）。激活沿用 BitNet 的 8-bit absmax，但<strong>改成 per-token 对称缩放到 [-Qb, Qb]</strong>，去掉了 BitNet 在非线性函数前把激活搬到 [0, Qb] 的 zero-point 偏移。</li>
+<li><strong>为什么之前不行</strong>：zero-point 量化（INT8 非对称）需要额外维护零点、反量化时多一步偏移校正，对系统级优化不友好；权重若用 absmax 缩放（除以最大绝对值），单个离群权重会把整个矩阵压得过小，round 后大量元素被挤成 0，而 absmean 对&quot;整体分布&quot;更稳健。</li>
+<li><strong>怎么做到</strong>：激活按 token 取绝对值最大值做缩放（absmax），对称区间 [-Qb, Qb] 免零点；论文实验称对性能影响可忽略（“negligible effects to the performance in our experiments”）。</li>
+<li><strong>代价与权衡</strong>：激活仍是 8-bit（不是 1.58 bit），KV cache 也不在本篇的量化范围内——内存优势只来自权重一侧；embedding 层保持全精度（论文在解释图 2 内存倍数随规模变大时明确提到 “the embedding remains full precision”）。</li>
+</ul>
+<h3 id="43-计算范式改变矩阵乘-整数加减法"><a class="markdownIt-Anchor" href="#43-计算范式改变矩阵乘-整数加减法"></a> 4.3 计算范式改变：矩阵乘 → 整数加减法</h3>
+<p><img src="assets/fig1b-matmul-to-addition.png" alt="图1b：FP16 的&quot;乘后加&quot; vs 1.58-bit 的&quot;纯加减&quot;——权重变成对激活向量的加减号选择器（论文原图局部）" /></p>
+<ul>
+<li><strong>是什么</strong>：当权重只有 {-1, 0, +1}，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><msub><mo>∑</mo><mi>j</mi></msub><msub><mi>W</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>x</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">y_i = \sum_j W_{ij} x_j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.185818em;vertical-align:-0.43581800000000004em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:-0.0000050000000000050004em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.16195399999999993em;"><span style="top:-2.40029em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.43581800000000004em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 变成&quot;挑出正号通道求和、减去负号通道求和、0 号通道直接跳过&quot;——<strong>没有一次乘法</strong>。</li>
+<li><strong>为什么之前不行</strong>：PTQ 把 FP16 乘加换成 INT4/INT8 乘加，乘法器仍在——这是&quot;压缩存储&quot;；BitNet 把乘法从数据流里<strong>删除</strong>——这是&quot;改变计算范式&quot;。二者在硬件上的终点不同：前者靠通用 GPU 的 INT 张量核，后者可以直接造&quot;加法器阵列&quot;专用芯片。</li>
+<li><strong>怎么做到</strong>：权重即&quot;选择器&quot;（+1 取 x、-1 取 -x、0 跳过），配合 8-bit 激活做 INT8 加法累加，最后按权重/激活缩放系数反量化（见 §5 BitLinear 前向）。图 1 右下角论文直接喊话 GPU→New Hardware。</li>
+<li><strong>代价与权衡</strong>：能耗收益依赖&quot;算术能耗模型&quot;估算（71.4× 是矩阵乘算术能耗，7nm，见 §6）；通用 GPU 上没有原生三值/加法器指令时，实际加速靠 LUT 类内核（bitnet.cpp 的 TL1/TL2）或 2-bit 内核（论文实验用的是 Ladder 2-bit kernel），理论范式与落地内核之间有工程距离。</li>
+</ul>
+<p><strong>两条路线的本质差异一张表</strong>（解读视角整理，数字口径见 §6）：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>PTQ（AWQ/GPTQ/SmoothQuant…）</th>
+<th>BitNet b1.58</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>对象</td>
+<td>已训好的 FP16 存量模型</td>
+<td>从头训练的新模型</td>
+</tr>
+<tr>
+<td>权重</td>
+<td>低位整数（4/3/2 bit 连续值域）</td>
+<td>三值 {-1, 0, +1}</td>
+</tr>
+<tr>
+<td>矩阵乘</td>
+<td>低位乘法 + 累加（乘法器仍在）</td>
+<td>纯整数加/减法（无乘法）</td>
+</tr>
+<tr>
+<td>激活</td>
+<td>通常 FP16 或 8-bit</td>
+<td>8-bit per-token 对称量化</td>
+</tr>
+<tr>
+<td>精度风险</td>
+<td>2-bit 档崩塌，4-bit 档几乎无损</td>
+<td>&lt;3B 有损，3B 起追平（100B tokens）</td>
+</tr>
+<tr>
+<td>成本</td>
+<td>数小时校准</td>
+<td>一份完整预训练预算（100B~2T tokens）</td>
+</tr>
+<tr>
+<td>能耗口径</td>
+<td>降低单次运算能耗</td>
+<td>删除乘法运算本身（71.4× 算术能耗估算）</td>
+</tr>
+<tr>
+<td>终点</td>
+<td>通用 GPU 的 INT 张量核</td>
+<td>加法器阵列/查表内核/专用硬件（LPU 类）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="44-从头训练-llama-alike为了能被社区用"><a class="markdownIt-Anchor" href="#44-从头训练-llama-alike为了能被社区用"></a> 4.4 从头训练 + LLaMA-alike：为了&quot;能被社区用&quot;</h3>
+<ul>
+<li><strong>是什么</strong>：架构采用 RMSNorm、SwiGLU、rotary embedding、去除所有 bias——与 LLaMA 完全对齐；训练是 QAT 式从头训练（1.58-bit 权重 + 8-bit 激活）。</li>
+<li><strong>为什么之前不行</strong>：早期 1-bit/低比特工作常用自定义组件与训练流程，难以进入主流推理栈。</li>
+<li><strong>怎么做到</strong>：对齐 de-facto backbone，使 BitNet b1.58 “can be integrated into the popular open-source software (e.g., Huggingface, vLLM, and llama.cpp) with minimal efforts”。</li>
+<li><strong>代价与权衡</strong>：留给后续工作的自由度变少（归一化、激活函数的定制空间被 LLaMA 兼容性锁死）；训练配方细节（超参、稳定性技巧）本文未完整展开。</li>
+</ul>
+<hr />
+<h2 id="5-方法细节公式"><a class="markdownIt-Anchor" href="#5-方法细节公式"></a> 5. 方法细节（公式）</h2>
+<h3 id="51-权重三值化absmean-量化函数原文-eq-1-32符号已对照-pdf-原文"><a class="markdownIt-Anchor" href="#51-权重三值化absmean-量化函数原文-eq-1-32符号已对照-pdf-原文"></a> 5.1 权重三值化：absmean 量化函数（原文 Eq. 1-3，§2，符号已对照 PDF 原文）</h3>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable width="100%"><mtr><mtd width="50%"></mtd><mtd><mrow><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mo>=</mo><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">C</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mfrac><mi>W</mi><mrow><mi>γ</mi><mo>+</mo><mi>ϵ</mi></mrow></mfrac><mo separator="true">,</mo><mtext> </mtext><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mtext> </mtext><mn>1</mn><mo fence="true">)</mo></mrow></mrow></mtd><mtd width="50%"></mtd><mtd><mtext>(1)</mtext></mtd></mtr></mtable><annotation encoding="application/x-tex">\widetilde{W} = \mathrm{RoundClip}\!\left(\frac{W}{\gamma+\epsilon},\ -1,\ 1\right)
+\tag{1}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.94333em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.40003em;vertical-align:-0.95003em;"></span><span class="mord"><span class="mord mathrm">R</span><span class="mord mathrm">o</span><span class="mord mathrm">u</span><span class="mord mathrm">n</span><span class="mord mathrm">d</span><span class="mord mathrm">C</span><span class="mord mathrm">l</span><span class="mord mathrm">i</span><span class="mord mathrm">p</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.36033em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord mathnormal">ϵ</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804400000000001em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord">−</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord">1</span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span></span><span class="tag"><span class="strut" style="height:2.40003em;vertical-align:-0.95003em;"></span><span class="mord text"><span class="mord">(</span><span class="mord"><span class="mord">1</span></span><span class="mord">)</span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable width="100%"><mtr><mtd width="50%"></mtd><mtd><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">C</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mtext> </mtext><mi>a</mi><mo separator="true">,</mo><mtext> </mtext><mi>b</mi><mo stretchy="false">)</mo><mo>=</mo><mi>max</mi><mo>⁡</mo><mo fence="false">(</mo><mi>a</mi><mo separator="true">,</mo><mtext> </mtext><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>b</mi><mo separator="true">,</mo><mtext> </mtext><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo><mo fence="false">)</mo></mrow></mtd><mtd width="50%"></mtd><mtd><mtext>(2)</mtext></mtd></mtr></mtable><annotation encoding="application/x-tex">\mathrm{RoundClip}(x,\ a,\ b) = \max\big(a,\ \min(b,\ \mathrm{round}(x))\big)
+\tag{2}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">R</span><span class="mord mathrm">o</span><span class="mord mathrm">u</span><span class="mord mathrm">n</span><span class="mord mathrm">d</span><span class="mord mathrm">C</span><span class="mord mathrm">l</span><span class="mord mathrm">i</span><span class="mord mathrm">p</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal">a</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.20001em;vertical-align:-0.35001em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal">a</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathrm">r</span><span class="mord mathrm">o</span><span class="mord mathrm">u</span><span class="mord mathrm">n</span><span class="mord mathrm">d</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span></span><span class="tag"><span class="strut" style="height:1.20001em;vertical-align:-0.35001em;"></span><span class="mord text"><span class="mord">(</span><span class="mord"><span class="mord">2</span></span><span class="mord">)</span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable width="100%"><mtr><mtd width="50%"></mtd><mtd><mrow><mi>γ</mi><mo>=</mo><mfrac><mn>1</mn><mrow><mi>n</mi><mi>m</mi></mrow></mfrac><munder><mo>∑</mo><mrow><mi>i</mi><mi>j</mi></mrow></munder><mrow><mo fence="true">∣</mo><msub><mi>W</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo fence="true">∣</mo></mrow></mrow></mtd><mtd width="50%"></mtd><mtd><mtext>(3)</mtext></mtd></mtr></mtable><annotation encoding="application/x-tex">\gamma = \frac{1}{nm}\sum_{ij}\left|W_{ij}\right|
+\tag{3}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.735217em;vertical-align:-1.413777em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.32144em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="mord mathnormal">m</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span style="top:-1.8723309999999997em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span style="top:-3.0500049999999996em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.413777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">∣</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;">∣</span></span></span><span class="tag"><span class="strut" style="height:2.735217em;vertical-align:-1.413777em;"></span><span class="mord text"><span class="mord">(</span><span class="mord"><span class="mord">3</span></span><span class="mord">)</span></span></span></span></span></span></p>
+<p>其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mi>n</mi><mo>×</mo><mi>m</mi></mrow></msup></mrow><annotation encoding="application/x-tex">W \in \mathbb{R}^{n\times m}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72243em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.771331em;vertical-align:0em;"></span><span class="mord"><span class="mord"><span class="mord mathbb">R</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.771331em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">×</span><span class="mord mathnormal mtight">m</span></span></span></span></span></span></span></span></span></span></span></span> 是全精度潜权重（latent weight），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>γ</mi></mrow><annotation encoding="application/x-tex">\gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span></span></span></span> 是整个权重矩阵的平均绝对值（<strong>absmean</strong>），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϵ</mi></mrow><annotation encoding="application/x-tex">\epsilon</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.43056em;vertical-align:0em;"></span><span class="mord mathnormal">ϵ</span></span></span></span> 防止除零。直觉：以&quot;平均幅值&quot;为标尺，比平均幅值明显大的推到 ±1，明显小的压成 0——0 的占比由权重分布自己决定，这正是&quot;特征过滤&quot;的来源。训练时反向传播不经过 round/clip（STE 直通估计器，前作 BitNet 论文 §2.1 的 latent weight 机制）。</p>
+<h3 id="52-激活量化per-token-absmax-对称区间原文-2-文字描述-前作公式"><a class="markdownIt-Anchor" href="#52-激活量化per-token-absmax-对称区间原文-2-文字描述-前作公式"></a> 5.2 激活量化：per-token absmax 对称区间（原文 §2 文字描述 + 前作公式）</h3>
+<p>本文只给了规则：“the activations are all scaled to [-Qb, Qb] per token to get rid of the zero-point quantization”。结合前作 BitNet 的公式（标注<strong>解读视角</strong>整理，符号沿用其原文）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>γ</mi><mi>x</mi></msub><mo>=</mo><mi mathvariant="normal">∥</mi><mi>x</mi><msub><mi mathvariant="normal">∥</mi><mi mathvariant="normal">∞</mi></msub><mo separator="true">,</mo><mspace width="2em"/><mover accent="true"><mi>x</mi><mo stretchy="true">~</mo></mover><mo>=</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi>x</mi><mo>⋅</mo><mfrac><msub><mi>Q</mi><mi>b</mi></msub><msub><mi>γ</mi><mi>x</mi></msub></mfrac><mo separator="true">,</mo><mtext> </mtext><mo>−</mo><msub><mi>Q</mi><mi>b</mi></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>Q</mi><mi>b</mi></msub><mo fence="true">)</mo></mrow><mo separator="true">,</mo><mspace width="2em"/><msub><mi>Q</mi><mi>b</mi></msub><mo>=</mo><msup><mn>2</mn><mrow><mtext> </mtext><mi>b</mi><mo>−</mo><mn>1</mn></mrow></msup><mtext> </mtext><mo stretchy="false">(</mo><mi>b</mi><mo>=</mo><mn>8</mn><mo>⇒</mo><msub><mi>Q</mi><mi>b</mi></msub><mo>=</mo><mn>128</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\gamma_x = \|x\|_\infty,\qquad
+\widetilde{x} = \mathrm{Clip}\!\left(x \cdot \frac{Q_b}{\gamma_x},\ -Q_b,\ Q_b\right),
+\qquad Q_b = 2^{\,b-1}\ (b=8 \Rightarrow Q_b = 128)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.05556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∥</span><span class="mord mathnormal">x</span><span class="mord"><span class="mord">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">∞</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6905600000000001em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">x</span></span></span><span class="svg-align" style="width:calc(100% - 0.05556em);margin-left:0.05556em;top:-3.43056em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.40003em;vertical-align:-0.95003em;"></span><span class="mord"><span class="mord mathrm">C</span><span class="mord mathrm">l</span><span class="mord mathrm">i</span><span class="mord mathrm">p</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603299999999998em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.05556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804400000000001em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord">−</span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.149108em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991079999999999em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mspace mtight" style="margin-right:0.19516666666666668em;"></span><span class="mord mathnormal mtight">b</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mspace"> </span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">⇒</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.8777699999999999em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mord">2</span><span class="mord">8</span><span class="mclose">)</span></span></span></span></span></p>
+<p>对比前作：BitNet v1 在非线性函数（如 ReLU）之前把激活搬到非负区间 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><msub><mi>Q</mi><mi>b</mi></msub><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0, Q_b]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span></span></span></span>（zero-point 量化），b1.58 明确弃用这一步，全按对称 per-token 缩放。注意符号撞车：<strong>前作里 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi></mrow><annotation encoding="application/x-tex">\beta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8888799999999999em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span></span></span></span> 是权重的 absmean 尺度、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>γ</mi></mrow><annotation encoding="application/x-tex">\gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span></span></span></span> 是激活的 absmax 尺度；本文 Eq. 3 把 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>γ</mi></mrow><annotation encoding="application/x-tex">\gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span></span></span></span> 让给了权重的 absmean</strong>——读两篇论文时别把 γ 混为一谈。</p>
+<h3 id="53-bitlinear-前向依前作-bitnet-论文-eqb158-口径下标注解读视角"><a class="markdownIt-Anchor" href="#53-bitlinear-前向依前作-bitnet-论文-eqb158-口径下标注解读视角"></a> 5.3 BitLinear 前向（依前作 BitNet 论文 Eq.，b1.58 口径下标注解读视角）</h3>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>y</mi><mo>=</mo><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mtext> </mtext><mover accent="true"><mi>x</mi><mo stretchy="true">~</mo></mover><mo>⋅</mo><mfrac><mrow><mi>β</mi><mtext> </mtext><mi>γ</mi></mrow><msub><mi>Q</mi><mi>b</mi></msub></mfrac><mtext>  </mtext><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><mtext>  </mtext><mi>y</mi><mo>=</mo><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mo>⋅</mo><mrow><mi mathvariant="normal">Q</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">t</mi></mrow><mo fence="false">(</mo><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">N</mi></mrow><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo fence="false">)</mo><mo>×</mo><mfrac><mrow><msub><mi>γ</mi><mi>w</mi></msub><mtext> </mtext><msub><mi>γ</mi><mi>x</mi></msub></mrow><msub><mi>Q</mi><mi>b</mi></msub></mfrac></mrow><annotation encoding="application/x-tex">y = \widetilde{W}\,\widetilde{x} \cdot \frac{\beta\,\gamma}{Q_b}
+\;\;\Longleftrightarrow\;\;
+y = \widetilde{W}\cdot \mathrm{Quant}\big(\mathrm{LN}(x)\big)\times \frac{\gamma_w\,\gamma_x}{Q_b}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.94333em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6905600000000001em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">x</span></span></span><span class="svg-align" style="width:calc(100% - 0.05556em);margin-left:0.05556em;top:-3.43056em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:2.25188em;vertical-align:-0.8804400000000001em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714399999999998em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804400000000001em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.94333em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.20001em;vertical-align:-0.35001em;"></span><span class="mord"><span class="mord mathrm">Q</span><span class="mord mathrm">u</span><span class="mord mathrm">a</span><span class="mord mathrm">n</span><span class="mord mathrm">t</span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathrm">L</span><span class="mord mathrm">N</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.988em;vertical-align:-0.8804400000000001em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.1075599999999999em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.05556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05556em;">γ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.05556em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804400000000001em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<p>流程：<code>RMSNorm/LN → 激活 8-bit 量化 → 与三值权重做 INT 加法累加 → 乘回 (权重尺度 × 激活尺度)/Qb 反量化</code>。矩阵乘主体 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mover accent="true"><mi>x</mi><mo stretchy="true">~</mo></mover></mrow><annotation encoding="application/x-tex">\widetilde{W}\widetilde{x}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.94333em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6905600000000001em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">x</span></span></span><span class="svg-align" style="width:calc(100% - 0.05556em);margin-left:0.05556em;top:-3.43056em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span></span></span></span> 中每个元素是整数加法；乘法只出现在标量反量化上——这就是&quot;几乎无乘法的矩阵乘&quot;。</p>
+<h3 id="54-为什么矩阵乘可以变成加减法一维展开"><a class="markdownIt-Anchor" href="#54-为什么矩阵乘可以变成加减法一维展开"></a> 5.4 为什么矩阵乘可以变成加减法（一维展开）</h3>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></munderover><msub><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mrow><mi>i</mi><mi>j</mi></mrow></msub><mtext> </mtext><msub><mi>x</mi><mi>j</mi></msub><mo>=</mo><munder><munder><mrow><munder><mo>∑</mo><mrow><msub><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mo>+</mo><mn>1</mn></mrow></munder><msub><mi>x</mi><mi>j</mi></msub></mrow><mo stretchy="true">⏟</mo></munder><mtext>整数加法</mtext></munder><mtext>  </mtext><mo>−</mo><mtext>  </mtext><munder><munder><mrow><munder><mo>∑</mo><mrow><msub><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mo>−</mo><mn>1</mn></mrow></munder><msub><mi>x</mi><mi>j</mi></msub></mrow><mo stretchy="true">⏟</mo></munder><mtext>整数减法</mtext></munder><mspace width="2em"/><mo stretchy="false">(</mo><msub><mover accent="true"><mi>W</mi><mo stretchy="true">~</mo></mover><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mn>0</mn><mtext> 的项直接跳过</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">y_i=\sum_{j=1}^{m}\widetilde{W}_{ij}\,x_j
+=\underbrace{\sum_{\widetilde{W}_{ij}=+1} x_j}_{\text{整数加法}}
+\;-\;\underbrace{\sum_{\widetilde{W}_{ij}=-1} x_j}_{\text{整数减法}}
+\qquad(\widetilde{W}_{ij}=0\ \text{的项直接跳过})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:3.0651740000000007em;vertical-align:-1.4137769999999998em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6513970000000007em;"><span style="top:-1.872331em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.050005em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3000050000000005em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.4137769999999998em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:4.049992em;vertical-align:-2.999987em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span style="top:-0.05001800000000012em;"><span class="pstrut" style="height:3.050005em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">整数加法</span></span></span></span></span><span style="top:-3.050005em;"><span class="pstrut" style="height:3.050005em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span class="svg-align" style="top:-0.7283490000000001em;"><span class="pstrut" style="height:3.050005em;"></span><span class="stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMinYMin slice'><path d='M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z'/></svg></span><span class="brace-center" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMidYMin slice'><path d='M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z'/></svg></span><span class="brace-right" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMaxYMin slice'><path d='M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z'/></svg></span></span></span><span style="top:-3.0500050000000005em;"><span class="pstrut" style="height:3.050005em;"></span><span class="mord"><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span style="top:-1.6736639999999998em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.38333em;"><span class="pstrut" style="height:2.7em;"></span><span class="mtight" style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3280857142857143em;"><span style="top:-2.357em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2818857142857143em;"><span></span></span></span></span></span></span><span class="mrel mtight">=</span><span class="mord mtight">+</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.0500049999999996em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.673656em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.321656em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.999987em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:4.049992em;vertical-align:-2.999987em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span style="top:-0.05001800000000012em;"><span class="pstrut" style="height:3.050005em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">整数减法</span></span></span></span></span><span style="top:-3.050005em;"><span class="pstrut" style="height:3.050005em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span class="svg-align" style="top:-0.7283490000000001em;"><span class="pstrut" style="height:3.050005em;"></span><span class="stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMinYMin slice'><path d='M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z'/></svg></span><span class="brace-center" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMidYMin slice'><path d='M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z'/></svg></span><span class="brace-right" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMaxYMin slice'><path d='M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z'/></svg></span></span></span><span style="top:-3.0500050000000005em;"><span class="pstrut" style="height:3.050005em;"></span><span class="mord"><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.050005em;"><span style="top:-1.6736639999999998em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.38333em;"><span class="pstrut" style="height:2.7em;"></span><span class="mtight" style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3280857142857143em;"><span style="top:-2.357em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2818857142857143em;"><span></span></span></span></span></span></span><span class="mrel mtight">=</span><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.0500049999999996em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.673656em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.321656em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.999987em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:2em;"></span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.94333em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span></span></span><span class="svg-align" style="top:-3.6833299999999998em;"><span class="pstrut" style="height:3em;"></span><span style="height:0.26em;"><svg width='100%' height='0.26em' viewBox='0 0 600 260' preserveAspectRatio='none'><path d='M200 55.538c-77 0-168 73.953-177 73.953-3 0-7
+-2.175-9-5.437L2 97c-1-2-2-4-2-6 0-4 2-7 5-9l20-12C116 12 171 0 207 0c86 0
+ 114 68 191 68 78 0 168-68 177-68 4 0 7 2 9 5l12 19c1 2.175 2 4.35 2 6.525 0
+ 4.35-2 7.613-5 9.788l-19 13.05c-92 63.077-116.937 75.308-183 76.128
+-68.267.847-113-73.952-191-73.952z'/></svg></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0</span><span class="mspace"> </span><span class="mord text"><span class="mord cjk_fallback">的项直接跳过</span></span><span class="mclose">)</span></span></span></span></span></p>
+<h3 id="55-为什么是-158-bit三道账解读视角"><a class="markdownIt-Anchor" href="#55-为什么是-158-bit三道账解读视角"></a> 5.5 “为什么是 1.58 bit”：三道账（解读视角）</h3>
+<ol>
+<li><strong>信息量账</strong>：三值每个权重携带 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo><mi>log</mi><mo>⁡</mo></mo><mn>2</mn></msub><mn>3</mn><mo>≈</mo><mn>1.585</mn></mrow><annotation encoding="application/x-tex">\log_2 3 \approx 1.585</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.93858em;vertical-align:-0.24414em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.20696799999999996em;"><span style="top:-2.4558600000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.24414em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">.</span><span class="mord">5</span><span class="mord">8</span><span class="mord">5</span></span></span></span> bit 信息，论文据此命名 b1.58。但这是<strong>信息论口径</strong>：物理存储仍按 2 bit 容器装（bitnet.cpp 用 I2_S 2-bit 格式；若做紧凑打包，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>3</mn><mn>5</mn></msup><mo>=</mo><mn>243</mn><mo>&lt;</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">3^5=243&lt;256</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141079999999999em;vertical-align:0em;"></span><span class="mord"><span class="mord">3</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141079999999999em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">5</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68354em;vertical-align:-0.0391em;"></span><span class="mord">2</span><span class="mord">4</span><span class="mord">3</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">2</span><span class="mord">5</span><span class="mord">6</span></span></span></span>，5 个三值可塞进 1 字节 ≈ 1.6 bit/权重）。所以真实内存收益是&quot;16→2&quot;约 8× 的量级（实测 7.16×，embedding 未量化），而不是&quot;16→1.58&quot;的 10×。宣传语里的 1.58 与硬件位宽不是一回事。</li>
+<li><strong>计算账</strong>：FP16 矩阵乘的能耗大头是乘法（图 3 左：LLaMA 桶里 FP16 Mul ≈ 0.34 pJ + FP16 Add ≈ 0.16 pJ，而 BitNet 的 INT8 Add 只剩 ≈ 0.007 pJ 量级，按 7nm 能耗模型读图）。删掉乘法，等于把每元素最贵的操作删了。</li>
+<li><strong>表达力账</strong>：0 的加入让&quot;通道开关&quot;成为可学参数——二值模型只能&quot;全收&quot;，三值模型可以&quot;过滤&quot;。这一项正是 3B 以下与 3B 以上表现分界的解释之一。</li>
+</ol>
+<hr />
+<h2 id="6-实验证据复盘"><a class="markdownIt-Anchor" href="#6-实验证据复盘"></a> 6. 实验证据复盘</h2>
+<h3 id="61-困惑度与单-token-成本论文表-1100b-tokens-redpajama-预训练fastertransformer-ladder-2-bit-kernel-测得"><a class="markdownIt-Anchor" href="#61-困惑度与单-token-成本论文表-1100b-tokens-redpajama-预训练fastertransformer-ladder-2-bit-kernel-测得"></a> 6.1 困惑度与单 token 成本（论文表 1，100B tokens / RedPajama 预训练，FasterTransformer + Ladder 2-bit kernel 测得）</h3>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>规模</th>
+<th>内存 (GB)↓</th>
+<th>延迟 (ms/token)↓</th>
+<th>PPL↓</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaMA LLM</td>
+<td>700M</td>
+<td>2.08 (1.00×)</td>
+<td>1.18 (1.00×)</td>
+<td>12.33</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>700M</td>
+<td>0.80 (2.60×)</td>
+<td>0.96 (1.23×)</td>
+<td>12.87</td>
+</tr>
+<tr>
+<td>LLaMA LLM</td>
+<td>1.3B</td>
+<td>3.34 (1.00×)</td>
+<td>1.62 (1.00×)</td>
+<td>11.25</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>1.3B</td>
+<td>1.14 (2.93×)</td>
+<td>0.97 (1.67×)</td>
+<td>11.29</td>
+</tr>
+<tr>
+<td>LLaMA LLM</td>
+<td>3B</td>
+<td>7.89 (1.00×)</td>
+<td>5.07 (1.00×)</td>
+<td>10.04</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>3B</td>
+<td>2.22 (3.55×)</td>
+<td>1.87 (2.71×)</td>
+<td><strong>9.91</strong></td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>3.9B</td>
+<td>2.38 (3.32×)</td>
+<td>2.11 (2.40×)</td>
+<td><strong>9.62</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：<strong>3B 是分水岭</strong>——PPL 首次反超 FP16 基线（9.91 vs 10.04），同时快 2.71×、省 3.55× 内存；3.9B 进一步以更低成本显著优于 LLaMA 3B（9.62 vs 10.04）。700M/1.3B 档 BitNet 全线略差，说明小容量模型消化不了三值约束。另注：正文说 PPL 在 WikiText2 与 C4 两个验证集上报告，但表 1 只给出一列 PPL 且未注明口径（哪一数据集或是否平均）——引用时留意。</p>
+<h3 id="62-下游任务零样本精度论文表-2lm-evaluation-harness-流程"><a class="markdownIt-Anchor" href="#62-下游任务零样本精度论文表-2lm-evaluation-harness-流程"></a> 6.2 下游任务零样本精度（论文表 2，lm-evaluation-harness 流程）</h3>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>规模</th>
+<th>ARCe</th>
+<th>ARCc</th>
+<th>HS</th>
+<th>BQ</th>
+<th>OQ</th>
+<th>PQ</th>
+<th>WGe</th>
+<th>Avg.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaMA LLM</td>
+<td>700M</td>
+<td>54.7</td>
+<td>23.0</td>
+<td>37.0</td>
+<td>60.0</td>
+<td>20.2</td>
+<td>68.9</td>
+<td>54.8</td>
+<td>45.5</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>700M</td>
+<td>51.8</td>
+<td>21.4</td>
+<td>35.1</td>
+<td>58.2</td>
+<td>20.0</td>
+<td>68.1</td>
+<td>55.2</td>
+<td>44.3</td>
+</tr>
+<tr>
+<td>LLaMA LLM</td>
+<td>1.3B</td>
+<td>56.9</td>
+<td>23.5</td>
+<td>38.5</td>
+<td>59.1</td>
+<td>21.6</td>
+<td>70.0</td>
+<td>53.9</td>
+<td>46.2</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>1.3B</td>
+<td>54.9</td>
+<td>24.2</td>
+<td>37.7</td>
+<td>56.7</td>
+<td>19.6</td>
+<td>68.8</td>
+<td>55.8</td>
+<td>45.4</td>
+</tr>
+<tr>
+<td>LLaMA LLM</td>
+<td>3B</td>
+<td>62.1</td>
+<td>25.6</td>
+<td>43.3</td>
+<td>61.8</td>
+<td>24.6</td>
+<td>72.1</td>
+<td>58.2</td>
+<td>49.7</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>3B</td>
+<td>61.4</td>
+<td><strong>28.3</strong></td>
+<td>42.9</td>
+<td>61.5</td>
+<td><strong>26.6</strong></td>
+<td>71.5</td>
+<td><strong>59.3</strong></td>
+<td><strong>50.2</strong></td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>3.9B</td>
+<td><strong>64.2</strong></td>
+<td><strong>28.7</strong></td>
+<td><strong>44.2</strong></td>
+<td><strong>63.5</strong></td>
+<td>24.2</td>
+<td><strong>73.2</strong></td>
+<td><strong>60.5</strong></td>
+<td><strong>51.2</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：差距随规模收窄（700M 差 1.2 分 → 3B 反超 0.5 分），且 3B 档在 ARC-Challenge、OpenbookQA、Winogrande 三个推理型任务上明显反超——与&quot;0 提供特征过滤、表达力更强&quot;的叙事一致。</p>
+<h3 id="63-成本扩展曲线7b13b70b论文图-2log-轴"><a class="markdownIt-Anchor" href="#63-成本扩展曲线7b13b70b论文图-2log-轴"></a> 6.3 成本扩展曲线：7B/13B/70B（论文图 2，log 轴）</h3>
+<p><img src="assets/fig2-latency-memory-scaling.png" alt="图2：解码延迟（左）与内存（右）随模型规模的加速比——规模越大优势越大（论文原图）" /></p>
+<table>
+<thead>
+<tr>
+<th>规模</th>
+<th>延迟加速</th>
+<th>内存节省</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.3B</td>
+<td>1.67×</td>
+<td>2.93×</td>
+</tr>
+<tr>
+<td>3B</td>
+<td>2.71×</td>
+<td>3.55×</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>2.90×</td>
+<td>4.40×</td>
+</tr>
+<tr>
+<td>13B</td>
+<td>3.68×</td>
+<td>5.12×</td>
+</tr>
+<tr>
+<td>70B</td>
+<td><strong>4.10×</strong></td>
+<td><strong>7.16×</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：加速比随规模单调增大，因为 <code>nn.Linear</code> 占比随规模上升、而 embedding 等全精度部分占比下降。论文坦承两处保守：延迟与内存都用的 2-bit kernel（“still room for optimization”），且 embedding 未量化。</p>
+<h3 id="64-吞吐论文表-370b两张-80gb-a100-流水线并行seq-512batch-打满显存"><a class="markdownIt-Anchor" href="#64-吞吐论文表-370b两张-80gb-a100-流水线并行seq-512batch-打满显存"></a> 6.4 吞吐（论文表 3，70B，两张 80GB A100 + 流水线并行，seq 512，batch 打满显存）</h3>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>规模</th>
+<th>Max Batch Size</th>
+<th>吞吐 (tokens/s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLaMA LLM</td>
+<td>70B</td>
+<td>16 (1.0×)</td>
+<td>333 (1.0×)</td>
+</tr>
+<tr>
+<td>BitNet b1.58</td>
+<td>70B</td>
+<td>176 (11.0×)</td>
+<td>2977 (8.9×)</td>
+</tr>
+</tbody>
+</table>
+<p>解读：batch 上限差 11 倍来自内存占用差 7.16 倍——内存省下来的钱直接兑换成并发容量，吞吐 8.9× 是&quot;内存→batch→吞吐&quot;的传导结果，而非单核算力的 8.9×。</p>
+<h3 id="65-能耗论文图-37nm-能耗模型-hor14-zzl22-估算"><a class="markdownIt-Anchor" href="#65-能耗论文图-37nm-能耗模型-hor14-zzl22-估算"></a> 6.5 能耗（论文图 3，7nm 能耗模型 [Hor14, ZZL22] 估算）</h3>
+<p><img src="assets/fig3-energy-7nm.png" alt="图3：矩阵乘算术能耗构成（左，71.4×）与端到端能耗（右，18.6×→41.2×）（论文原图）" /></p>
+<ul>
+<li><strong>矩阵乘算术能耗</strong>：BitNet b1.58 主体是 INT8 加法，LLaMA 是 FP16 加法 + FP16 乘法，7nm 工艺下省 <strong>71.4×</strong>（算术能耗估算，只覆盖矩阵乘）。</li>
+<li><strong>端到端能耗</strong>（512 tokens）：1.3B 18.6× → 3B 21.7× → 7B 29.1× → 13B 32.9× → 70B <strong>41.2×</strong>，同样随规模增大。端到端倍数远小于 71.4×，因为矩阵乘之外还有归一化、softmax、访存等不可省的开销。</li>
+<li>注意口径：这是<strong>能耗模型推算</strong>（Horowitz ISSCC’14 + PokeBNN 的 7nm 每操作能耗表），不是整卡实测功耗。</li>
+</ul>
+<h3 id="66-2t-tokens-扩展性论文表-4对照-stablelm-3b-同配方-2t-训练"><a class="markdownIt-Anchor" href="#66-2t-tokens-扩展性论文表-4对照-stablelm-3b-同配方-2t-训练"></a> 6.6 2T tokens 扩展性（论文表 4，对照 StableLM-3B 同配方 2T 训练）</h3>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>Tokens</th>
+<th>Winogrande</th>
+<th>PIQA</th>
+<th>SciQ</th>
+<th>LAMBADA</th>
+<th>ARC-easy</th>
+<th>Avg.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StableLM-3B</td>
+<td>2T</td>
+<td>64.56</td>
+<td>76.93</td>
+<td>90.75</td>
+<td>66.09</td>
+<td>67.78</td>
+<td>73.22</td>
+</tr>
+<tr>
+<td>BitNet b1.58 3B</td>
+<td>2T</td>
+<td><strong>66.37</strong></td>
+<td><strong>78.40</strong></td>
+<td><strong>91.20</strong></td>
+<td><strong>67.63</strong></td>
+<td><strong>68.12</strong></td>
+<td><strong>74.34</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：这是全文最硬的一张表——对手不再是自己复现的 LLaMA，而是当期公认最强的开源 3B 模型之一，且训练 tokens 拉到 2T：五项全胜。三值权重的&quot;通用能力天花板&quot;至少在 2T tokens 内没有出现。</p>
+<h3 id="67-等效-scaling-law-与后续验证"><a class="markdownIt-Anchor" href="#67-等效-scaling-law-与后续验证"></a> 6.7 等效 scaling law 与后续验证</h3>
+<p>论文基于图 2/3 给出&quot;等效换算&quot;（<strong>成本效率口径</strong>，非任务质量口径）：</p>
+<ul>
+<li>13B BitNet b1.58 比 3B FP16 LLM 更省（延迟/内存/能耗）；</li>
+<li>30B BitNet b1.58 比 7B FP16 LLM 更省；</li>
+<li>70B BitNet b1.58 比 13B FP16 LLM 更省。</li>
+</ul>
+<p><strong>被后续工作验证/推进的部分</strong>：官方随后发布 <code>BitNet-b1.58-2B-4T</code>（4T tokens 训练的 2.4B 原生三值模型）并开源 bitnet.cpp 推理框架（系统论文 arXiv 2502.11880）；BitNet a4.8（arXiv 2411.04965）把激活与 KV cache 进一步压向 4-bit 档，兑现了本文&quot;激活可无损压到 4 bit&quot;的 future work 承诺；社区出现 HF1BitLLM/Llama3-8B-1.58-100B-tokens（Llama3 8B 尺寸按本配方 100B tokens 从头训练）与 TII Falcon-E 系列原生三值模型。<strong>未被复现的部分</strong>：本文 7B/13B/70B 的延迟/内存/能耗数字没有配套的任务质量数字（质量结论只到 3.9B），&quot;70B 匹敌/等效 13B&quot;指的是成本，不等于 70B b1.58 的质量已对标任何真实 FP16 70B 模型。</p>
+<hr />
+<h2 id="7-开源仓库导读"><a class="markdownIt-Anchor" href="#7-开源仓库导读"></a> 7. 开源仓库导读</h2>
+<p>仓库 <a target="_blank" rel="noopener" href="https://github.com/microsoft/BitNet">microsoft/BitNet</a>，<strong>MIT 许可证</strong>，官方定位是 1-bit LLM 的推理框架 <strong>bitnet.cpp</strong>：基于 llama.cpp 构建，低比特内核源自微软 T-MAC 的查表（LUT）方法，配套系统论文 arXiv 2502.11880。</p>
+<p><strong>核心组件</strong>：三套内核对应不同平台——<code>I2_S</code>（llama.cpp 风格 2-bit 量化内核）、<code>TL1</code>/<code>TL2</code>（T-MAC 式查表内核）；支持 x86 与 ARM CPU，2025-05 起发布官方 GPU 内核，NPU 支持&quot;coming next&quot;。不同模型支持的内核矩阵不同（如 2B-4T 在 x86 支持 I2_S/TL2、在 ARM 支持 I2_S/TL1）。</p>
+<p><strong>目录结构与关键路径</strong>（GitHub 仓库实测）：</p>
+<ul>
+<li>顶层入口：<code>setup_env.py</code>（权重校验 + 构建编译）、<code>run_inference.py</code> / <code>run_inference_server.py</code>（推理 / 起服务）、<code>CMakeLists.txt</code>、<code>requirements.txt</code>、<code>LICENSE</code>（MIT）；</li>
+<li><code>src/</code>：<code>ggml-bitnet-lut.cpp</code>（查表内核）、<code>ggml-bitnet-mad.cpp</code>——三值乘加的 C++ 实现，配合 <code>3rdparty/</code> 的 llama.cpp 子模块；</li>
+<li><code>utils/</code>：权重转换全家桶（<code>convert-hf-to-gguf-bitnet.py</code>、<code>preprocess-huggingface-bitnet.py</code>、<code>convert-helper-bitnet.py</code>、<code>quantize_embeddings.py</code>）、查表内核代码生成（<code>codegen_tl1.py</code> / <code>codegen_tl2.py</code>）、基准与验证（<code>e2e_benchmark.py</code>、<code>test_perplexity.py</code>、<code>test_power.sh</code>、<code>tune_gemm_config.py</code>）、<code>generate-dummy-bitnet-model.py</code>（假模型测内核）；</li>
+<li><code>preset_kernels/</code>：<code>bitnet_b1_58-large</code>、<code>bitnet_b1_58-3B</code>、<code>Llama3-8B-1.58-100B-tokens</code> 的预调优内核参数（对应 <code>--use-pretuned</code>）；</li>
+<li><code>gpu/</code>：官方 GPU 内核（2025-05 发布，含 checkpoint/safetensors 转换脚本）；<code>docs/</code>：embedding 模型 I2_S 转换指南等。</li>
+</ul>
+<p><strong>最小跑通路径</strong>（README 原命令，要求 python≥3.10、cmake≥3.22、clang≥18）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">git <span class="built_in">clone</span> --recursive https://github.com/microsoft/BitNet.git</span><br><span class="line"><span class="built_in">cd</span> BitNet</span><br><span class="line">conda create -n bitnet-cpp python=3.10</span><br><span class="line">conda activate bitnet-cpp</span><br><span class="line">pip install -r requirements.txt</span><br><span class="line"></span><br><span class="line"><span class="comment"># 获取量化权重（HF 官方 GGUF）</span></span><br><span class="line">huggingface-cli download microsoft/BitNet-b1.58-2B-4T-gguf --local-dir models/BitNet-b1.58-2B-4T</span><br><span class="line"></span><br><span class="line"><span class="comment"># 构建索引并编译：-q 指定量化类型 i2_s / tl1</span></span><br><span class="line">python setup_env.py -md models/BitNet-b1.58-2B-4T -q i2_s</span><br><span class="line"></span><br><span class="line"><span class="comment"># 推理（-cnv 进入聊天模式）</span></span><br><span class="line">python run_inference.py -m models/BitNet-b1.58-2B-4T/ggml-model-i2_s.gguf \</span><br><span class="line">    -p <span class="string">&quot;You are a helpful assistant&quot;</span> -cnv</span><br></pre></td></tr></table></figure>
+<p>常用参数：<code>-n</code> 生成 token 数、<code>-t</code> 线程数、<code>-c</code> 上下文长度、<code>-temp</code> 温度、<code>-cnv</code> 对话模式；<code>setup_env.py</code> 另有 <code>--hf-repo</code>（直接从 HF 拉）、<code>--quant-type {i2_s,tl1}</code>、<code>--quant-embd</code>（把 embedding 也量化）、<code>--use-pretuned</code>（预调优内核参数）。还提供 <code>run_inference_server.py</code>（起服务）、<code>utils/e2e_benchmark.py -m &lt;model&gt; -n 200 -p 256 -t 4</code>（端到端基准）、<code>utils/convert-helper-bitnet.py</code>（把 bf16 safetensors 转 GGUF）、<code>utils/generate-dummy-bitnet-model.py</code>（生成假模型测内核）。</p>
+<p><strong>量化权重的获取路径</strong>：① 官方 GGUF 直接下载（<code>microsoft/BitNet-b1.58-2B-4T-gguf</code>，embedding 模型同理）；② 社区模型（<code>1bitLLM/bitnet_b1_58-large</code>、<code>1bitLLM/bitnet_b1_58-3B</code>、<code>HF1BitLLM/Llama3-8B-1.58-100B-tokens</code>、Falcon-E 系列）按 README 的支持表选内核后用 setup_env.py 转换；③ 自有 bf16 权重走 convert-helper 转 GGUF。</p>
+<p><strong>端侧性能数据</strong>（README 口径，均与 llama.cpp 对比）：ARM 加速 1.37×–5.07×、能耗降 55.4%–70.0%；x86 加速 2.37×–6.17×、能耗降 71.9%–82.2%；官方宣称 100B 级 BitNet b1.58 可在<strong>单颗 CPU 上以 5–7 tokens/s</strong> 运行（约人类阅读速度）。工程亮点：查表内核把三值乘加变成&quot;取数-累加&quot;，与本文&quot;无乘法矩阵乘&quot;的理论范式一脉相承；embedding 默认全精度，可用 <code>--quant-embd</code> 压缩。</p>
+<hr />
+<h2 id="8-局限与争议"><a class="markdownIt-Anchor" href="#8-局限与争议"></a> 8. 局限与争议</h2>
+<p>以下均可溯源（论文原文 / 官方 README / 公开社区讨论）；标注&quot;解读视角&quot;的为本人推断。</p>
+<ol>
+<li><strong>从头训练是硬门槛，且是一份完整预训练预算</strong>。PTQ 对任何现成 FP16 模型数小时即可出货；BitNet b1.58 的所有质量结论都建立在&quot;RedPajama 100B tokens 从头训&quot;（2T 验证也是从头训）之上。存量模型无法迁移，这是它与整个 PTQ 生态（AWQ/GPTQ/GGUF）根本的适用面差异——PTQ 压缩<strong>已有资产</strong>，b1.58 是<strong>造新资产</strong>。</li>
+<li><strong>质量结论只在 ≤3.9B 上成立，7B+ 只有成本数字</strong>。表 1/2 的对比最多到 3.9B；图 2/3 的 7B/13B/70B 只测了延迟/内存/能耗。媒体转述常见的&quot;70B 1-bit LLM 追平 FP16&quot;超出了本文的证据范围——70B b1.58 的任务质量本文未报告。（解读视角：这是引用本文时最常见的越界。）</li>
+<li><strong>能耗数字是模型推算，不是实测</strong>。71.4× 只覆盖矩阵乘的算术能耗（7nm 能耗模型 Hor14/ZZL22 推算）；端到端 18.6×–41.2× 也是估算（512 tokens）。真实整机收益取决于访存、调度与内核实现，bitnet.cpp README 的实测口径是&quot;能耗降 55%–82%&quot;，量级一致但远小于 71.4×。</li>
+<li><strong>&quot;1.58 bit&quot;是信息论口径，不是存储位宽</strong>。物理上权重按 2-bit 容器存（I2_S），16→2 约 8×，实测内存节省 7.16×（embedding 全精度拖低）。拿 1.58/16 ≈ 10× 做预期是误解。（解读视角：紧凑打包可到 ≈1.6 bit/权重，但 bitnet.cpp 未采用。）</li>
+<li><strong>激活 8-bit、KV cache 未量化、embedding 全精度</strong>。内存收益只来自权重侧；本文自己把&quot;KV 压到 4-bit 或更低&quot;列为 future work（后由 BitNet a4.8 接棒）。对长上下文场景，KV 侧的收益本篇没有兑现。</li>
+<li><strong>与 PTQ 生态的精度对比从未同场进行</strong>。本文对比对象是&quot;自己复现的 FP16 LLaMA&quot;，没有对比&quot;同预算训练的 FP16 模型 + 2-bit PTQ（QuIP#/IQ2 等）&quot;。社区（r/LocalLLaMA 等地）长期争论：同等有效位宽下 b1.58 QAT 是否真优于最优 PTQ——双方各有论据（QAT 训练时适应量化噪声 vs PTQ 继承大预算模型的知识），本文没有给出裁决性实验。（解读视角：截至本报告撰写，主流开源模型部署仍以 4-bit PTQ 为主流，没有任何一线模型被重训为三值发布。）</li>
+<li><strong>端侧宣传数字的适用条件要抠清</strong>。官方可查证口径：100B 模型单 CPU 5–7 tok/s（“约人类阅读速度”）、Apple M2 上小模型最高约 29 tok/s、Intel i7 约 11 tok/s。网传&quot;BitNet 跑出 60 TPS&quot;一类数字多指 2B/3B 级模型在较强 CPU 上的成绩，或与能耗降幅（T-MAC 的 60–70%）混淆；引用时必须同时给模型规模与硬件。</li>
+<li><strong>训练配方未开源完整细节</strong>。论文 6 页未给出超参、稳定性技巧的完整描述；官方仓库只含推理框架。复现依赖第三方（HF1BitLLM、Falcon-E 等），严格同条件复现的工作仍少。</li>
+</ol>
+<hr />
+<h2 id="9-与本知识库的衔接"><a class="markdownIt-Anchor" href="#9-与本知识库的衔接"></a> 9. 与本知识库的衔接</h2>
+<ul>
+<li><strong>量化地基</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 1-剪枝与量化基础实战/教程/第1周-量化数学地基与手写量化器.md</code>——§5 的 absmean/absmax/RoundClip 正是这份&quot;手写量化器&quot;作业的企业级版本。</li>
+<li><strong>PTQ 对照面</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 1-剪枝与量化基础实战/教程/第2周-PTQ校准流程全拆解.md</code>（SmoothQuant/GPTQ 校准流程）与 <code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 2-大模型进阶量化与 QAT/教程/第2周-AWQ与SmoothQuant.md</code>——§3 “PTQ sub-optimal” 论断的对手盘；本文与它们构成&quot;QAT 从头训 vs PTQ 事后压&quot;的路线对峙。</li>
+<li><strong>QAT 训练机制</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 2-大模型进阶量化与 QAT/教程/第4周-QAT量化感知训练全流程.md</code>——§4.1 的 latent weight + STE 直通估计器（源自 BitNet 前作）的系统讲解。</li>
+<li><strong>量化方案横评</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 2-大模型进阶量化与 QAT/教程/第5-6周-七方案大横评与量化推理落地复盘.md</code>——把本文放进七方案坐标系（唯一的三值 QAT 选手）。</li>
+<li><strong>CPU 内核实现</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 4-GGML-llama.cpp 与端侧推理/教程/第1周-GGUF格式与llama.cpp架构解剖.md</code>（bitnet.cpp 的宿主）与 <code>第2周-CPU量化内核与采样器.md</code>（I2_S/查表内核的同源思想）。</li>
+<li><strong>算子与硬件视角</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 3-CUDA 与算子优化入门到实战/教程/第2周-MatMul优化三阶.md</code>——为什么乘法贵、矩阵乘在 GPU 上怎么优化，是理解&quot;删乘法&quot;收益的前提。</li>
+<li><strong>手写高性能内核</strong>：<code>/home/yyl/ObsidianLibraries/C++进阶/03-SIMD与向量化.md</code>（加法器阵列/查表内核的指令级基础）与 <code>/home/yyl/ObsidianLibraries/C++进阶/06-性能工程与代码优化.md</code>（吞吐 8.9× 背后的 cache/带宽工程）。</li>
+<li><strong>访存与分配器</strong>：<code>/home/yyl/ObsidianLibraries/操作系统/06-内存分配器.md</code>——§3 &quot;DRAM→SRAM 搬运成本&quot;与推理显存/内存账的 OS 底层视角。</li>
+<li><strong>推理服务视角</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/</code>——表 3 的&quot;内存→batch→吞吐&quot;传导链与 KV cache 管理的关系（本系列 06 篇 vLLM 主题论文的直接接口）。</li>
+</ul>
+<hr />
+<h2 id="10-面试视角"><a class="markdownIt-Anchor" href="#10-面试视角"></a> 10. 面试视角</h2>
+<p><strong>Q1：为什么叫 1.58 bit？0 的加入为什么是质变？</strong><br />
+要点：三值 {-1,0,1} 的信息量是 log2(3)≈1.585 bit，命名由此而来；但这是信息论口径，存储仍按 2-bit 容器。0 的三个作用：① 显式特征过滤（论文原话），通道可学&quot;关断&quot;；② 让矩阵乘仍是纯加减法（0 项跳过），表达力提升不付出乘法代价；③ 这是 b1.58 相比二值 BitNet 在小模型上掉点收窄、3B 起追平 FP16 的关键解释。能区分&quot;信息量 1.58 bit&quot;与&quot;存储 2 bit&quot;是加分项。</p>
+<p><strong>Q2：BitNet b1.58 与 AWQ/GPTQ 等 PTQ 的本质区别？</strong><br />
+要点：① 范式：PTQ 压缩存储+换低位乘加，乘法器仍在；b1.58 把权重变成加减号选择器，矩阵乘退化为整数加减法，是计算范式改变；② 时机：PTQ 事后校准零训练成本，b1.58 必须从头训练（100B~2T tokens 完整预算），存量模型无法迁移；③ 精度：PTQ 在 2-bit 档崩溃、4-bit 档几乎无损，b1.58 在 1.58-bit 档（+8-bit 激活）通过训练适应量化噪声；④ 适用面：PTQ 服务已有资产，b1.58 是造新模型的配方。没有同场对比实验是双方争议的根源。</p>
+<p><strong>Q3：absmean 和 absmax 的区别，为什么权重量化用 absmean、激活用 absmax？</strong><br />
+要点：absmax 除以单个最大值，一个离群权重就能把整个矩阵的尺度压小，round 到 {-1,0,1} 后大量元素挤成 0；absmean 用平均绝对值，对整体分布稳健，正负与零的比例由分布自然决定。激活用 per-token absmax 对称量化到 [-Qb,Qb]（Qb=2^7=128），去掉 zero-point，实现与系统优化更简单，论文称性能影响可忽略。注意符号：本文 Eq.3 的 γ 是权重 absmean，前作 BitNet 里 γ 是激活 absmax、β 才是权重尺度——两篇论文符号撞车。</p>
+<p><strong>Q4：71.4× 能耗节省怎么算出来的？为什么端到端只有 41.2×？</strong><br />
+要点：71.4× 是矩阵乘<strong>算术能耗</strong>，基于 7nm 每操作能耗模型（Horowitz ISSCC’14 + PokeBNN）：INT8 加法比 FP16 乘法便宜一至两个数量级（图 3 左：LLaMA 桶 FP16 Mul≈0.34pJ + FP16 Add≈0.16pJ，BitNet 只剩 INT8 Add）；只覆盖矩阵乘，不含 softmax/归一化/访存。端到端（512 tokens）被这些不可省开销稀释，70B 档为 41.2×。bitnet.cpp 实测整机能耗降 55%–82%。答出&quot;估算是模型推算而非实测、71.4× 有口径边界&quot;是关键。</p>
+<p><strong>Q5：这篇论文的 scaling law 和传统 scaling law 有什么不同？证据够吗？</strong><br />
+要点：传统 scaling law 讲&quot;性能 ~ 规模×数据&quot;，b1.58 给出&quot;同等性能下成本→&quot;的等效换算：13B b1.58 ≈ 3B FP16、30B ≈ 7B、70B ≈ 13B（延迟/内存/能耗口径）。证据边界要主动指出：质量结论只有 ≤3.9B/100B tokens（表 1/2）与 3B/2T（表 4），7B+ 的质量未报告；2T 验证只到 3B。后续官方 2B-4T（4T tokens）与 Falcon-E、HF1BitLLM 8B 是部分佐证，但&quot;70B 原生三值模型&quot;至今没有公开的质量数据。</p>
+<hr />
+<h2 id="附图片资产清单"><a class="markdownIt-Anchor" href="#附图片资产清单"></a> 附：图片资产清单</h2>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>来源</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>assets/fig1-pareto-computing-paradigm.png</code></td>
+<td>论文 Fig 1（第 1 页，4× 重渲）</td>
+<td>Pareto 改进主张 + FP16 vs 三值的权重矩阵与计算范式对照</td>
+</tr>
+<tr>
+<td><code>assets/fig1b-matmul-to-addition.png</code></td>
+<td>Fig 1 下半部裁切</td>
+<td>FP16&quot;乘后加&quot; vs 1.58-bit&quot;纯加减&quot;的一维展开示例</td>
+</tr>
+<tr>
+<td><code>assets/fig2-latency-memory-scaling.png</code></td>
+<td>论文 Fig 2（第 4 页，4× 重渲）</td>
+<td>解码延迟（1.67×→4.10×）与内存（2.93×→7.16×）随规模扩展</td>
+</tr>
+<tr>
+<td><code>assets/fig3-energy-7nm.png</code></td>
+<td>论文 Fig 3（第 5 页，4× 重渲）</td>
+<td>7nm 矩阵乘算术能耗构成（71.4×）与端到端能耗（18.6×→41.2×）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>图片全部由 arXiv 原文 PDF（2402.17764v1）经 pymupdf 4× 缩放裁切重渲，版权归原论文作者（Microsoft Research / CAS），仅用于学习解读。<br />
+数字核对说明：本报告所有表格数字、公式符号均与 PDF 原文逐项核对（pymupdf 全文提取 vs docling 解析交叉验证）；仓库细节（bitnet.cpp 命令、内核矩阵、端侧性能、MIT 许可证）核对自 GitHub 官方 README；标注&quot;解读视角&quot;的段落为本人推断，非论文原文内容。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87/" rel="tag"># 论文</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-04-NVIDIA-Cosmos-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="prev" title="NVIDIA-Cosmos · 解读报告">
+                  <i class="fa fa-angle-left"></i> NVIDIA-Cosmos · 解读报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="next" title="vLLM-PagedAttention · 解读报告">
+                  vLLM-PagedAttention · 解读报告 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

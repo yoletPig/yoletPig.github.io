@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：vLLM 推理服务教程(README.md) ｜ 前置：03-双入口与请求生命周期(03-双入口与请求生命周期.md) ｜ 下一篇：05-KVCache与显存管理(05-KVCache与显存管理.md) 证据基线：commit …">
+<meta property="og:type" content="article">
+<meta property="og:title" content="vLLM推理服务教程 · 04-EngineCore主循环与统一调度">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-04-EngineCore%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：vLLM 推理服务教程(README.md) ｜ 前置：03-双入口与请求生命周期(03-双入口与请求生命周期.md) ｜ 下一篇：05-KVCache与显存管理(05-KVCache与显存管理.md) 证据基线：commit …">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-10T00:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.831Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="vLLM">
+<meta property="article:tag" content="推理服务">
+<meta property="article:tag" content="教程">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-04-EngineCore%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-04-EngineCore%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6/","path":"2026/09/10/vLLM推理服务教程-04-EngineCore主循环与统一调度/","title":"vLLM推理服务教程 · 04-EngineCore主循环与统一调度"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>vLLM推理服务教程 · 04-EngineCore主循环与统一调度 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#04-enginecore-%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6"><span class="nav-number">1.</span> <span class="nav-text"> 04 - EngineCore 主循环与统一调度</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-step-%E4%BA%94%E6%AE%B5%E4%B8%BB%E5%BE%AA%E7%8E%AF"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. step 五段主循环</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E7%BB%9F%E4%B8%80-token-%E9%A2%84%E7%AE%97%E8%B0%83%E5%BA%A6%E5%99%A8%E7%9A%84%E4%B8%96%E7%95%8C%E8%A7%82"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. 统一 token 预算：调度器的世界观</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-running-%E9%98%9F%E5%88%97%E6%88%AA%E6%96%AD%E6%9C%AC%E6%AD%A5%E7%BB%99%E8%B0%81%E8%A1%A5%E5%A4%9A%E5%B0%91"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. running 队列截断：本步给谁补多少</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E5%87%86%E5%85%A5%E4%B8%8E%E6%8A%A2%E5%8D%A0"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. 准入与抢占</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-allocate_slotskv-%E9%A2%84%E7%AE%97%E7%9A%84%E5%87%86%E5%85%A5%E9%97%A8"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 4.1 allocate_slots：KV 预算的准入门</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-watermark-%E9%97%A8%E6%8E%A7"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 4.2 watermark 门控</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-%E6%8A%A2%E5%8D%A0%E8%B0%81%E8%AE%A9%E4%BD%8D%E6%80%8E%E4%B9%88%E5%9B%9E%E6%BB%9A"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 4.3 抢占：谁让位，怎么回滚</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#44-waiting-%E9%98%9F%E5%88%97%E4%B8%89%E6%9D%A1%E9%98%9F%E4%BC%8D%E6%9C%89%E5%85%88%E5%90%8E"><span class="nav-number">1.6.4.</span> <span class="nav-text"> 4.4 waiting 队列：三条队伍有先后</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-batch-queue-%E4%B8%8E-deferred-sampling%E5%89%8D%E5%90%91%E9%A3%9E%E8%A1%8C%E6%B5%81%E6%B0%B4%E5%8C%96"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. batch queue 与 deferred sampling：前向飞行流水化</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-04-EngineCore%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="vLLM推理服务教程 · 04-EngineCore主循环与统一调度 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：vLLM 推理服务教程(README.md) ｜ 前置：03-双入口与请求生命周期(03-双入口与请求生命周期.md) ｜ 下一篇：05-KVCache与显存管理(05-KVCache与显存管理.md) 证据基线：commit …">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          vLLM推理服务教程 · 04-EngineCore主循环与统一调度
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-10 08:00:00" itemprop="dateCreated datePublished" datetime="2026-09-10T08:00:00+08:00">2026-09-10</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/vLLM/" itemprop="url" rel="index"><span itemprop="name">vLLM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.3k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：vLLM 推理服务教程(README.md) ｜ 前置：03-双入口与请求生命周期(03-双入口与请求生命周期.md) ｜ 下一篇：05-KVCache与显存管理(05-KVCache与显存管理.md) 证据基线：commit …</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="04-enginecore-主循环与统一调度"><a class="markdownIt-Anchor" href="#04-enginecore-主循环与统一调度"></a> 04 - EngineCore 主循环与统一调度</h1>
+<blockquote>
+<p>所属系列：vLLM 推理服务教程 ｜ 前置：03-双入口与请求生命周期 ｜ 下一篇：05-KVCache与显存管理<br />
+证据基线：commit <code>2e738227</code>。主战场 <code>vllm/v1/engine/core.py</code> 与 <code>vllm/v1/core/sched/scheduler.py</code>。<br />
+<strong>本系列灵魂章</strong>：01 章说过&quot;所有机制都是 step 的放大镜&quot;——本章就是把主循环本身拆开。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((EngineCore 主循环与统一调度))</span><br><span class="line">    step 五段</span><br><span class="line">      schedule :724</span><br><span class="line">      execute_model nonblock :727</span><br><span class="line">      get_grammar_bitmask :728</span><br><span class="line">      sample_tokens :732</span><br><span class="line">      update_from_output :738</span><br><span class="line">    统一token预算</span><br><span class="line">      无prefill与decode两阶段 :705</span><br><span class="line">      num_tokens_with_spec :708</span><br><span class="line">      num_computed_tokens 追赶 :709</span><br><span class="line">      覆盖chunked 前缀缓存 投机</span><br><span class="line">      预算三件套 :728-731</span><br><span class="line">    running截断</span><br><span class="line">      while循环 :780</span><br><span class="line">      四类跳过 :785-822</span><br><span class="line">      num_new_tokens公式 :824</span><br><span class="line">      长prefill阈值 :829</span><br><span class="line">    准入与抢占</span><br><span class="line">      allocate_slots双调用 :899</span><br><span class="line">      PRIORITY victim :917</span><br><span class="line">      running尾victim :923</span><br><span class="line">      预算回滚 :938</span><br><span class="line">      watermark门控 WAITING PREEMPTED</span><br><span class="line">    waiting三队列</span><br><span class="line">      kv_holding 先行 :1078</span><br><span class="line">      async_kv loads-only :1083</span><br><span class="line">    batchqueue</span><br><span class="line">      前向future飞行 :759</span><br><span class="line">      deferred_step :816</span><br><span class="line">      结构化输出延迟 :861</span><br><span class="line">      draft token补交 :869</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li><strong>逐段拆解 <code>step()</code> 五段主循环</strong>（<code>core.py:714-744</code>），每段知道输入输出与谁负责。</li>
+<li>吃透<strong>统一 token 预算算法</strong>：为什么&quot;无 prefill/decode 两阶段&quot;的注释是整个调度器的世界观。</li>
+<li>掌握<strong>准入与抢占</strong>：allocate_slots 失败后的抢占选择、预算回滚、watermark 门控。</li>
+<li>建立<strong>异步视角</strong>：batch queue 的前向飞行流水化与 deferred sampling 的延迟提交。</li>
+</ol>
+<h2 id="1-step-五段主循环"><a class="markdownIt-Anchor" href="#1-step-五段主循环"></a> 1. step 五段主循环</h2>
+<p><code>run_busy_loop</code>（<code>vllm/v1/engine/core.py:1814-1825</code>）每轮调 <code>_process_engine_step()</code>，最终落到 <code>step()</code>（<code>vllm/v1/engine/core.py:714-744</code>，Observed）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">flowchart TD</span><br><span class="line">    A[&quot;step() core.py:714&quot;] --&gt;|&quot;无请求&quot;| Z[&quot;return 空, False :722-723&quot;]</span><br><span class="line">    A --&gt; B[&quot;① schedule :724&lt;br/&gt;SchedulerOutput&quot;]</span><br><span class="line">    B --&gt; C[&quot;② execute_model non_block :727&lt;br/&gt;拿 future 不阻塞&quot;]</span><br><span class="line">    C --&gt; D[&quot;③ get_grammar_bitmask :728&lt;br/&gt;CPU 掩码计算与 GPU 前向重叠&quot;]</span><br><span class="line">    D --&gt; E[&quot;④ _wait_for_output :730&lt;br/&gt;None → sample_tokens :732&quot;]</span><br><span class="line">    E --&gt; F[&quot;_process_aborts_queue :737&lt;br/&gt;先补执行期 abort&quot;]</span><br><span class="line">    F --&gt; G[&quot;⑤ update_from_output :738&quot;]</span><br><span class="line">    G --&gt; H[&quot;attach details + weight_version :741-742&quot;]</span><br></pre></td></tr></table></figure>
+<p>五段各自的职责（Observed）：</p>
+<table>
+<thead>
+<tr>
+<th>段</th>
+<th>位置</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① schedule</td>
+<td><a target="_blank" rel="noopener" href="http://core.py:724">core.py:724</a></td>
+<td>调度器分配本步 token 预算 → <code>SchedulerOutput</code></td>
+</tr>
+<tr>
+<td>② execute_model</td>
+<td><a target="_blank" rel="noopener" href="http://core.py:727">core.py:727</a></td>
+<td><code>non_block=True</code> 提交前向，立刻拿 future</td>
+</tr>
+<tr>
+<td>③ get_grammar_bitmask</td>
+<td><a target="_blank" rel="noopener" href="http://core.py:728">core.py:728</a></td>
+<td>结构化输出掩码在 CPU 上算，与 GPU 前向重叠</td>
+</tr>
+<tr>
+<td>④ sample_tokens</td>
+<td>core.py:730-732</td>
+<td>等前向产出并采样</td>
+</tr>
+<tr>
+<td>⑤ update_from_output</td>
+<td>core.py:738-740</td>
+<td>回滚预算记账、产出 <code>EngineCoreOutputs</code></td>
+</tr>
+</tbody>
+</table>
+<p>一个关键语义：<strong>前向与采样分离</strong>。GPU 侧 <code>execute_model</code> 只跑前向，把状态存进 <code>execute_model_state</code> 后返回 <code>None</code>（<code>vllm/v1/worker/gpu/model_runner.py:2249-2275</code>）；core 侧拿到 <code>None</code> 后才调 <code>sample_tokens</code>（core.py:731-732，采样入口 <code>model_runner.py:2279</code>）——grammar bitmask 因此得以插在前向与采样之间（PP 非末级则前向直接回 IntermediateTensors，多卡折叠读）。池化模型不经采样，前向结果即输出（<a target="_blank" rel="noopener" href="http://core.py:796">core.py:796</a> 的 <code>is_pooling_model</code> 分支，Observed）。</p>
+<h2 id="2-统一-token-预算调度器的世界观"><a class="markdownIt-Anchor" href="#2-统一-token-预算调度器的世界观"></a> 2. 统一 token 预算：调度器的世界观</h2>
+<p><code>Scheduler.schedule</code> 开头的注释是本章的题眼（<code>vllm/v1/core/sched/scheduler.py:704-713</code>，原文 Observed）：</p>
+<blockquote>
+<p><strong>There’s no “decoding phase” nor “prefill phase” in the scheduler.</strong> Each request just has the <code>num_computed_tokens</code> and <code>num_tokens_with_spec</code>（= <code>len(prompt_token_ids) + len(output_token_ids) + len(spec_token_ids)</code>）. At each step, the scheduler tries to assign tokens to the requests so that each request’s <code>num_computed_tokens</code> can catch up its <code>num_tokens_with_spec</code>. This is general enough to cover <strong>chunked prefills, prefix caching, speculative decoding</strong>…</p>
+</blockquote>
+<p>读懂这段就懂了 V1 调度器：</p>
+<ul>
+<li>每个请求只有两个账面数字：<strong>已算完多少</strong>（<code>num_computed_tokens</code>）与<strong>应该算多少</strong>（<code>num_tokens_with_spec</code>）。</li>
+<li>每步的差值就是要补的 token 数——<code>num_new_tokens = num_tokens_with_spec + num_output_placeholders - num_computed_tokens</code>（scheduler.py:824-828，Observed）。</li>
+<li><strong>chunked prefill</strong> = 差值太大，一步只能补一部分；<strong>前缀缓存命中</strong> = 差值凭空变小（命中部分直接计入 computed）；<strong>投机解码</strong> = spec token 让&quot;应该算&quot;先行膨胀，验证后再清算。三种特性不需要三套调度逻辑，只是同一个追赶目标的三个来源。</li>
+</ul>
+<p>预算三件套（:728-731，Observed）：<code>token_budget = max_num_scheduled_tokens</code>、<code>input_budget = max_num_batched_tokens</code>、<code>draft_slots = spec.max_num_new_slots_for_drafting</code>（投机时为 draft 留位）；PAUSED_ALL 时 token_budget 直接归零（:732-734）。</p>
+<h2 id="3-running-队列截断本步给谁补多少"><a class="markdownIt-Anchor" href="#3-running-队列截断本步给谁补多少"></a> 3. running 队列截断：本步给谁补多少</h2>
+<p>running 循环（<code>scheduler.py:780</code>）逐请求补 token，四类跳过项（Observed）：</p>
+<ul>
+<li><strong>output placeholders</strong>（:785-799）：异步调度下在途步必然产出的 token 先占位，若在途产出已能到达 <code>max_tokens</code>，本步不再调度——注释明说这避免破坏 uniform decode 优化；</li>
+<li><strong>PP 节拍</strong>（:801-805）：PP+async 下同一请求每 <code>pp_size</code> 步才 decode 一次（多卡折叠）；</li>
+<li><strong>prefill 节流</strong>（:807-811）：DP prefill 平衡时把进行中的 prefill chunk 推迟一个节拍；</li>
+<li><strong>EC connector</strong>（:813-822）：外部 KV connector 缓存不可用则跳过。</li>
+</ul>
+<p>补多少：先按差值算 <code>num_new_tokens</code>（:824-828），长 prefill 阈值截断（:829-830），再被三个预算夹住——<code>min(num_new_tokens, token_budget, input_budget - draft_slots)</code>（:831-833）。<strong>running 先吃预算，waiting 才有剩余</strong>——这就是 running 队列优先的由来。</p>
+<h2 id="4-准入与抢占"><a class="markdownIt-Anchor" href="#4-准入与抢占"></a> 4. 准入与抢占</h2>
+<h3 id="41-allocate_slotskv-预算的准入门"><a class="markdownIt-Anchor" href="#41-allocate_slotskv-预算的准入门"></a> 4.1 allocate_slots：KV 预算的准入门</h3>
+<p>每个被调度请求都要过 <code>kv_cache_manager.allocate_slots</code>（running 路径调用在 <a target="_blank" rel="noopener" href="http://scheduler.py:899">scheduler.py:899</a>，waiting 路径在 :1489——后者多传 prefix-cache 命中与 connector 参数）。返回 <code>None</code> = KV 装不下。内部块布局与分配细节是 05 章主题，本章只看它的<strong>门控面</strong>：<code>watermark_blocks</code>。</p>
+<h3 id="42-watermark-门控"><a class="markdownIt-Anchor" href="#42-watermark-门控"></a> 4.2 watermark 门控</h3>
+<p><code>watermark_blocks = int(watermark * num_blocks)</code>（<code>vllm/v1/core/kv_cache_manager.py:200</code>，watermark 来自 <code>scheduler_config</code>，<a target="_blank" rel="noopener" href="http://scheduler.py:380">scheduler.py:380</a>）。应用规则（kv_cache_manager.py:529-536，注释原文 Observed）：“The watermark is applied to <strong>waiting/preempted requests only</strong>, and only when there’s at least one request already scheduled”——即只有当本步已有 running 请求在跑、新请求又是 WAITING/PREEMPTED 状态时，才要求预留这段缓冲：<code>required_blocks = num_blocks_to_allocate + watermark_blocks</code>（:557）。这是防&quot;新请求挤死在跑请求&quot;的准入闸：KV 将满时，waiting 不再放行，running 继续吃剩余空间。</p>
+<h3 id="43-抢占谁让位怎么回滚"><a class="markdownIt-Anchor" href="#43-抢占谁让位怎么回滚"></a> 4.3 抢占：谁让位，怎么回滚</h3>
+<p>allocate_slots 反复失败时进入抢占循环（<code>scheduler.py:896-968</code>，Observed）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">flowchart TD</span><br><span class="line">    A[&quot;allocate_slots 返回 None :899-903&quot;] --&gt; B&#123;&quot;connector 有待释放块? :909-913&quot;&#125;</span><br><span class="line">    B --&gt;|&quot;是&quot;| C[&quot;先重试分配&quot;]</span><br><span class="line">    B --&gt;|&quot;否&quot;| D&#123;&quot;policy == PRIORITY? :917&quot;&#125;</span><br><span class="line">    D --&gt;|&quot;是&quot;| E[&quot;victim = max running&lt;br/&gt;按 priority, arrival_time :918-921&quot;]</span><br><span class="line">    D --&gt;|&quot;FCFS&quot;| F[&quot;victim = running[-1] :923&quot;]</span><br><span class="line">    E --&gt; G[&quot;victim 块不可释放? → 放弃 :926-927&quot;]</span><br><span class="line">    F --&gt; G</span><br><span class="line">    G --&gt;|&quot;可抢占&quot;| H[&quot;从 running 摘除 victim&lt;br/&gt;回滚预算 :929-957&quot;]</span><br><span class="line">    H --&gt; I[&quot;_preempt_request :961-965&lt;br/&gt;状态回 WAITING, KV 块释放&quot;]</span><br><span class="line">    I --&gt; J[&quot;victim == 当前请求?&lt;br/&gt;无 可抢占对象, 本请求放弃 :967-968&quot;]</span><br><span class="line">    J --&gt;|&quot;是&quot;| K[&quot;跳过该请求&quot;]</span><br><span class="line">    J --&gt;|&quot;否&quot;| A</span><br></pre></td></tr></table></figure>
+<p>要点（Observed）：</p>
+<ul>
+<li><strong>FCFS 策略</strong>抢占 <code>running[-1]</code>（:923，最晚到的先让位）；<strong>PRIORITY 策略</strong>抢 <code>max(running, key=(priority, arrival_time))</code>（:917-921）——优先级数字大者、同优先级先到者先被抢。</li>
+<li><strong>预算回滚</strong>（:935-957）：victim 若已在本步调度名单里，要把它当初占走的账全部吐回来——<code>token_budget += restored</code>（:939）、<code>input_budget += restored + draft_slots</code>（:940）、弹出 blocks/spec/encoder 记账（:941-957）。调度器的每一步都是&quot;预算收支表&quot;，抢占是冲销分录。</li>
+<li><code>_preempt_request</code>（:961-965）把请求打回 WAITING 并释放 KV 块；若 victim 就是当前请求本身（没有别的可抢），当前请求也放弃本步（:967-968）。</li>
+</ul>
+<h3 id="44-waiting-队列三条队伍有先后"><a class="markdownIt-Anchor" href="#44-waiting-队列三条队伍有先后"></a> 4.4 waiting 队列：三条队伍有先后</h3>
+<p>waiting 不是一条队列（scheduler.py:1055-1092，Observed）：<strong>持有 KV 块的请求永远先被清空</strong>（“Requests holding KV blocks are always drained first”，:1078-1080，<code>kv_holding_waiting</code>）——它们的 KV 已经在显存里，最先能跑；普通 waiting 在其后；没有 running 槽位或 token 预算时，只允许启动 <code>async_kv_waiting</code> 的异步 KV 装载（:1083-1090，装载不占 running 槽与预算）。</p>
+<h2 id="5-batch-queue-与-deferred-sampling前向飞行流水化"><a class="markdownIt-Anchor" href="#5-batch-queue-与-deferred-sampling前向飞行流水化"></a> 5. batch queue 与 deferred sampling：前向飞行流水化</h2>
+<p><code>step_with_batch_queue</code>（<code>vllm/v1/engine/core.py:759-884</code>，异步调度启用）把 step 改成流水线（Observed）：</p>
+<ol>
+<li><strong>能排就排</strong>：batch queue 未满且调度器有活时，立刻 schedule + <code>execute_model(non_block=True)</code>，把 future 塞进 <code>batch_queue.appendleft</code>（:781-827），本步<strong>不等待</strong>就返回——多个前向在 GPU 上&quot;飞行&quot;。</li>
+<li><strong>满了才收</strong>：队列满时阻塞弹出队尾（最老的）future（:836-840），走 update_from_output。</li>
+<li><strong>结构化输出延迟提交</strong>（deferred sampling，:816-819）：若本步有 <code>pending_structured_output_tokens</code>——请求的 grammar 掩码依赖<strong>前一步才产出的 token</strong>（xgrammar 增量编译需要前缀文本）——此时不能立刻算 bitmask，把 <code>(scheduler_output, exec_future)</code> 暂存 <code>self.deferred_step</code>。</li>
+<li><strong>补交</strong>（:861-882）：等某个 update_from_output 完成后，若队列中不再有与 deferred step 共享请求的飞行步（:861-863），取出暂存步：投机场景先 <code>take_draft_token_ids</code> 补 draft id（:869-875），然后&quot;<strong>We now have the tokens needed to compute the bitmask</strong>&quot;——此刻才算 grammar 并 <code>sample_tokens</code>，把结果 appendleft 回队列（:876-882）。注释点明这是 TTFT 与 TPOT 的取舍（:856-858）。</li>
+</ol>
+<p><strong>两个进阶专题的机制入口都在本章</strong>：投机解码的调度侧是预算里的 <code>draft_slots</code>（:730）与 <code>num_tokens_with_spec</code> 的 spec 分量（:708），采样侧 rejection sampler 在 06 章；结构化输出的 <code>get_grammar_bitmask</code>（<a target="_blank" rel="noopener" href="http://scheduler.py:2310">scheduler.py:2310</a>）就是五段之③，依赖前步 token 时的 deferred 机制见本节。</p>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li><strong>五段主循环</strong>（core.py:714-744）：schedule → execute_model(non_block) → get_grammar_bitmask → sample_tokens → update_from_output；前向与采样在 GPU 侧分离（model_runner.py:2249-2275 / :2279）。</li>
+<li><strong>统一预算</strong>（scheduler.py:704-713）：没有 prefill/decode 两阶段，只有&quot;computed 追 spec&quot;的差值补充（:824-828）——chunked prefill、前缀缓存、投机解码是同一算法的三个来源。</li>
+<li><strong>准入与抢占</strong>：allocate_slots 失败 → PRIORITY 按 priority+arrival_time 选 victim（:917-921）、FCFS 抢 running[-1]（:923），预算全量回滚（:938-957）；watermark 只门控 WAITING/PREEMPTED 且仅当已有请求在跑（kv_cache_manager.py:529-536）。</li>
+<li><strong>异步流水</strong>：batch queue 让前向飞行（core.py:759-884），结构化输出依赖前步 token 时经 deferred_step 延迟提交（:816-819/:861-882）。</li>
+</ul>
+<blockquote>
+<p>前置：03-双入口与请求生命周期 ｜ 下一篇：05-KVCache与显存管理 ｜ 回目录：README</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1/" rel="tag"># 推理服务</a>
+              <a href="/tags/vLLM/" rel="tag"># vLLM</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-03-%E5%8F%8C%E5%85%A5%E5%8F%A3%E4%B8%8E%E8%AF%B7%E6%B1%82%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/" rel="prev" title="vLLM推理服务教程 · 03-双入口与请求生命周期">
+                  <i class="fa fa-angle-left"></i> vLLM推理服务教程 · 03-双入口与请求生命周期
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-05-KVCache%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86/" rel="next" title="vLLM推理服务教程 · 05-KVCache与显存管理">
+                  vLLM推理服务教程 · 05-KVCache与显存管理 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

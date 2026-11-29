@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一句话：用一个 7B 名义的模型把听、看、说塞进同一套端到端训练——文本思考走 Thinker，流式语音走 Talker，两条流并行解耦，再用 TMRoPE 把音视频的时间戳钉在同一根时间轴上。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Qwen2.5-Omni · 解读报告">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="一句话：用一个 7B 名义的模型把听、看、说塞进同一套端到端训练——文本思考走 Thinker，流式语音走 Talker，两条流并行解耦，再用 TMRoPE 把音视频的时间戳钉在同一根时间轴上。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-thinker-talker.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2b-talker-codec-zoom.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig3-tmrope.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig4-sliding-window-dit.png">
+<meta property="article:published_time" content="2026-09-09T08:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.795Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="论文">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-thinker-talker.png">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/","path":"2026/09/09/论文解读-03-Qwen2.5-Omni-解读报告/","title":"Qwen2.5-Omni · 解读报告"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Qwen2.5-Omni · 解读报告 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#03-qwen25-omni%E5%8D%95%E6%A8%A1%E5%9E%8B%E5%90%AC%E7%9C%8B%E8%AF%B4%E7%9A%84%E5%88%86%E8%84%91%E6%9E%B6%E6%9E%84"><span class="nav-number">1.</span> <span class="nav-text"> 03 | Qwen2.5-Omni：单模型&quot;听看说&quot;的分脑架构</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%AE%BA%E6%96%87%E6%A1%A3%E6%A1%88"><span class="nav-number">1.1.</span> <span class="nav-text"> 1. 论文档案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%80%9F%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text"> 2. 速览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E8%83%8C%E6%99%AF%E4%B8%8E%E5%8A%A8%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text"> 3. 背景与动机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%A0%B8%E5%BF%83%E5%88%9B%E6%96%B0%E6%8B%86%E8%A7%A3"><span class="nav-number">1.4.</span> <span class="nav-text"> 4. 核心创新拆解</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-thinker-talker-%E5%88%86%E8%84%91%E6%9E%B6%E6%9E%84"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 4.1 Thinker-Talker 分脑架构</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-tmrope%E6%97%B6%E9%97%B4%E5%AF%B9%E9%BD%90%E7%9A%84%E5%A4%9A%E6%A8%A1%E6%80%81%E4%BD%8D%E7%BD%AE%E7%BC%96%E7%A0%81"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 4.2 TMRoPE：时间对齐的多模态位置编码</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-%E8%BE%93%E5%85%A5%E4%BE%A7%E6%B5%81%E5%BC%8F%E5%9D%97%E7%8A%B6%E7%BC%96%E7%A0%81%E6%94%AF%E6%8C%81-chunked-prefill"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 4.3 输入侧流式：块状编码支持 chunked prefill</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#44-%E8%BE%93%E5%87%BA%E4%BE%A7%E6%B5%81%E5%BC%8F%E6%BB%91%E7%AA%97-dit-%E8%A7%A3%E7%A0%81"><span class="nav-number">1.4.4.</span> <span class="nav-text"> 4.4 输出侧流式：滑窗 DiT 解码</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#45-%E8%AE%AD%E7%BB%83%E9%85%8D%E6%96%B9"><span class="nav-number">1.4.5.</span> <span class="nav-text"> 4.5 训练配方</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%96%B9%E6%B3%95%E7%BB%86%E8%8A%82%E5%85%AC%E5%BC%8F"><span class="nav-number">1.5.</span> <span class="nav-text"> 5. 方法细节（公式）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E8%AE%BA%E6%96%87%E5%94%AF%E4%B8%80%E7%9A%84%E6%98%BE%E5%BC%8F%E5%85%AC%E5%BC%8Ftalker-%E7%9A%84-dpo-%E7%9B%AE%E6%A0%87%E5%8E%9F%E6%96%87-eq-143"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 5.1 论文唯一的显式公式：Talker 的 DPO 目标（原文 Eq. 1，§4.3）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-tmrope-%E7%9A%84%E6%97%B6%E9%97%B4%E7%A9%BA%E9%97%B4%E4%BD%8D%E7%BD%AE%E5%88%86%E9%85%8D%E5%BD%A2%E5%BC%8F%E5%8C%96%E6%95%B4%E7%90%86%E5%8E%9F%E6%96%87-22-%E4%B8%BA%E6%96%87%E5%AD%97%E6%8F%8F%E8%BF%B0%E6%A0%87%E6%B3%A8%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 5.2 TMRoPE 的时间&#x2F;空间位置分配（形式化整理，原文 §2.2 为文字描述；标注&quot;解读视角&quot;）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#53-%E9%9F%B3%E9%A2%91%E5%B8%A7%E7%8E%87%E4%B8%8E%E4%B8%8B%E9%87%87%E6%A0%B7%E6%8E%A8%E5%AF%BC%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92%E6%95%B0%E5%80%BC%E5%85%A8%E9%83%A8%E5%8F%96%E8%87%AA%E5%8E%9F%E6%96%87-22"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 5.3 音频帧率与下采样推导（解读视角，数值全部取自原文 §2.2）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%AE%9E%E9%AA%8C%E8%AF%81%E6%8D%AE%E5%A4%8D%E7%9B%98"><span class="nav-number">1.6.</span> <span class="nav-text"> 6. 实验证据复盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-%E7%90%86%E8%A7%A3%E4%BE%A7%E5%9F%BA%E5%87%86%E5%85%A8%E9%83%A8%E6%95%B0%E5%AD%97%E7%BB%8F-pdf-%E5%8E%9F%E6%96%87%E6%A0%B8%E5%AF%B9"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 6.1 理解侧基准（全部数字经 PDF 原文核对）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-%E7%94%9F%E6%88%90%E4%BE%A7%E5%9F%BA%E5%87%86xspeech"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 6.2 生成侧基准（X→Speech）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#63-%E8%A2%AB%E5%90%8E%E7%BB%AD%E5%B7%A5%E4%BD%9C%E9%AA%8C%E8%AF%81%E6%8E%A8%E7%BF%BB%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 6.3 被后续工作验证&#x2F;推翻的部分</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E5%BC%80%E6%BA%90%E4%BB%93%E5%BA%93%E5%AF%BC%E8%AF%BB"><span class="nav-number">1.7.</span> <span class="nav-text"> 7. 开源仓库导读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E5%B1%80%E9%99%90%E4%B8%8E%E4%BA%89%E8%AE%AE"><span class="nav-number">1.8.</span> <span class="nav-text"> 8. 局限与争议</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#9-%E4%B8%8E%E6%9C%AC%E7%9F%A5%E8%AF%86%E5%BA%93%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="nav-number">1.9.</span> <span class="nav-text"> 9. 与本知识库的衔接</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#10-%E9%9D%A2%E8%AF%95%E8%A7%86%E8%A7%92"><span class="nav-number">1.10.</span> <span class="nav-text"> 10. 面试视角</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%99%84%E5%9B%BE%E7%89%87%E8%B5%84%E4%BA%A7%E6%B8%85%E5%8D%95"><span class="nav-number">1.11.</span> <span class="nav-text"> 附：图片资产清单</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-03-Qwen2.5-Omni-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Qwen2.5-Omni · 解读报告 | Yoleen的博客">
+      <meta itemprop="description" content=" 一句话：用一个 7B 名义的模型把听、看、说塞进同一套端到端训练——文本思考走 Thinker，流式语音走 Talker，两条流并行解耦，再用 TMRoPE 把音视频的时间戳钉在同一根时间轴上。">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Qwen2.5-Omni · 解读报告
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 16:00:00" itemprop="dateCreated datePublished" datetime="2026-09-09T16:00:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/" itemprop="url" rel="index"><span itemprop="name">论文解读</span></a>
+        </span>
+          ，
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/03-Qwen2-5-Omni/" itemprop="url" rel="index"><span itemprop="name">03-Qwen2.5-Omni</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>6.3k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>23 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 一句话：用一个 7B 名义的模型把听、看、说塞进同一套端到端训练——文本思考走 Thinker，流式语音走 Talker，两条流并行解耦，再用 TMRoPE 把音视频的时间戳钉在同一根时间轴上。</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="03-qwen25-omni单模型听看说的分脑架构"><a class="markdownIt-Anchor" href="#03-qwen25-omni单模型听看说的分脑架构"></a> 03 | Qwen2.5-Omni：单模型&quot;听看说&quot;的分脑架构</h1>
+<blockquote>
+<p><strong>一句话</strong>：用一个 7B 名义的模型把听、看、说塞进同一套端到端训练——文本思考走 Thinker，流式语音走 Talker，两条流并行解耦，再用 TMRoPE 把音视频的时间戳钉在同一根时间轴上。</p>
+</blockquote>
+<hr />
+<h2 id="1-论文档案"><a class="markdownIt-Anchor" href="#1-论文档案"></a> 1. 论文档案</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标题</td>
+<td>Qwen2.5-Omni Technical Report</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Qwen Team（阿里通义实验室）；核心贡献者 Jin Xu, Zhifang Guo, Jinzheng He, Hangrui Hu, Ting He, Shuai Bai, Keqin Chen, Jialin Wang, Yang Fan, Kai Dang, Bin Zhang, Xiong Wang, Yunfei Chu, Junyang Lin</td>
+</tr>
+<tr>
+<td>发表处</td>
+<td>arXiv 预印本（2025-03-26 提交），未投会议</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2503.20215">2503.20215</a></td>
+</tr>
+<tr>
+<td>开源仓库</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/QwenLM/Qwen2.5-Omni">QwenLM/Qwen2.5-Omni</a></td>
+</tr>
+<tr>
+<td>许可证</td>
+<td>代码 Apache-2.0；模型权重 Apache-2.0（HF 模型卡 license_name: apache-2.0）</td>
+</tr>
+<tr>
+<td>权重可得性</td>
+<td>HF / ModelScope 开放 <code>Qwen/Qwen2.5-Omni-7B</code> 与 3B 版；7B 全 checkpoint 含 Thinker+Talker+双编码器共 <strong>10,732,225,440 ≈ 10.7B</strong> 参数（HF safetensors 元数据统计，“7B” 名义上指 Thinker 主干）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>勘误提示：网上流传本文 arXiv 号 2503.19798 实为一篇 SAR 图像翻译论文，Qwen2.5-Omni 正确编号是 <strong>2503.20215</strong>。</p>
+</blockquote>
+<hr />
+<h2 id="2-速览"><a class="markdownIt-Anchor" href="#2-速览"></a> 2. 速览</h2>
+<p><strong>TL;DR</strong>：Qwen2.5-Omni 是单一端到端模型，输入文本/图像/音频/视频，<strong>同时流式输出文本和自然语音</strong>。理解侧对齐同尺寸 Qwen2.5-VL、超过 Qwen2-Audio；生成侧在 seed-tts-eval 上以 WER 1.42/2.33/6.54（中/英/难）超过 CosyVoice 2 与 MaskGCT。</p>
+<ul>
+<li><strong>问题</strong>：级联方案（ASR→LLM→TTS）延迟高、错误累积；单流离散 token 方案（AnyGPT 等）文本与语音 token 相互干扰，且难做真流式；音视频对齐缺乏时间轴语义。</li>
+<li><strong>创新</strong>：① Thinker-Talker 分脑架构——文本推理与语音合成双流并行、共享 Thinker 上下文；② TMRoPE——把 RoPE 拆成时间/高/宽三维并引入绝对时间位置（1 个时间 ID = 40ms），配合音视频 2 秒交错分块；③ 输入 2 秒块状注意力支持 chunked prefill，输出滑窗 DiT（4 blocks 感受野）流式解码波形。</li>
+<li><strong>证据</strong>：OmniBench 平均 <strong>56.13%</strong>（超 Gemini-1.5-Pro 的 42.91% 与所有开源全模态模型）；VoiceBench 平均 <strong>74.12</strong>；语音指令跟随 MMLU* 65.6 / GSM8K* <strong>85.4（反超文本输入的 82.3）</strong>；seed-tts-eval 三项 WER 见上，NMOS 主观自然度接近真人录音。</li>
+</ul>
+<hr />
+<h2 id="3-背景与动机"><a class="markdownIt-Anchor" href="#3-背景与动机"></a> 3. 背景与动机</h2>
+<p>本文之前，&quot;会听会说&quot;的模型有三条路线，各有瓶颈：</p>
+<ol>
+<li><strong>模块化级联</strong>：ASR → LLM → TTS。语义无损、文本质量最高，但首包延迟是三段延迟之和，且 ASR 丢掉了副语言学信息（情绪、音色、停顿），错误逐级放大。</li>
+<li><strong>语言-音频模型（LALM）</strong>：Qwen2-Audio、SALMONN 等把音频编码器接到 LLM 上，只解决&quot;听懂&quot;，输出仍是文本。</li>
+<li><strong>语音-文本统一 token 的端到端尝试</strong>：Mini-Omni（并行听-说）、Moshi（多流并行 RQ-Transformer）、AnyGPT（离散 token 统一序列）证明可行，但普遍存在三个问题：
+<ul>
+<li>文本 token 与语音 token 在同一自回归序列里<strong>相互干扰</strong>，文本能力明显掉点；</li>
+<li>语音合成需要词级/时间戳对齐，训练数据要求苛刻；</li>
+<li>多数方案不原生支持视频输入，更谈不上音画时间对齐。</li>
+</ul>
+</li>
+</ol>
+<p>Qwen 团队把&quot;全模态统一&quot;拆成三个正交难题（论文 §1）：多模态<strong>联合训练</strong>怎么互相增强、输出模态之间<strong>怎么不打架</strong>、架构怎么支撑<strong>实时理解 + 流式语音</strong>。Qwen2.5-Omni 的三大组件恰好一一对应：TMRoPE 对应第一个，Thinker-Talker 对应第二个，块状编码 + 滑窗 DiT 对应第三个。</p>
+<hr />
+<h2 id="4-核心创新拆解"><a class="markdownIt-Anchor" href="#4-核心创新拆解"></a> 4. 核心创新拆解</h2>
+<h3 id="41-thinker-talker-分脑架构"><a class="markdownIt-Anchor" href="#41-thinker-talker-分脑架构"></a> 4.1 Thinker-Talker 分脑架构</h3>
+<p><img src="assets/fig2-thinker-talker.png" alt="图2：Thinker-Talker 架构总览（论文原图）" /></p>
+<ul>
+<li><strong>是什么</strong>：Thinker 是标准 Transformer decoder（Qwen2.5 初始化），负责多模态理解、文本生成，并向外吐出高层隐表示；Talker 是<strong>双轨自回归</strong> Transformer decoder（思想承自 Mini-Omni），接收 Thinker 的隐表示，流式生成离散语音 codec token。语音 token 再经&quot;Streaming Codec Decoder&quot;（Flow-Matching DiT + BigVGAN）转波形。整链路端到端联合训练与推理。</li>
+<li><strong>为什么之前不行</strong>：单流方案里文本和语音 token 同序列竞争注意力，说话 token 会污染推理链；纯 hidden-state 方案（无离散 token 输入）又会在同音异义/同义异音处产生发音歧义。</li>
+<li><strong>怎么做到</strong>：Talker 每步同时吃两路输入——Thinker 的高维隐表示（隐式携带语气、态度等未定文本信息，支撑&quot;文本没写完就先开口&quot;）+ Thinker 实际采样出的离散文本 token（消除发音歧义，因为语义空间相近的词发音可能差异很大）。论文特别强调：语音生成<strong>不需要与文本做词级或时间戳级对齐</strong>，大幅降低训练数据要求。</li>
+<li><strong>代价与权衡</strong>：Talker 与 Thinker 必须联合训练（不能各自独立迭代）；双轨序列让 KV cache 翻倍；语音输出被绑定在 Thinker 的隐分布上，换 Thinker 就要重训 Talker；开源 checkpoint 仅内置 2 个音色（Chelsie/Ethan），音色扩展需走 speaker 微调流程。</li>
+</ul>
+<p><img src="assets/fig2b-talker-codec-zoom.png" alt="图2b：Talker 双轨输入与流式 Codec Decoder 局部放大" /></p>
+<h3 id="42-tmrope时间对齐的多模态位置编码"><a class="markdownIt-Anchor" href="#42-tmrope时间对齐的多模态位置编码"></a> 4.2 TMRoPE：时间对齐的多模态位置编码</h3>
+<p><img src="assets/fig3-tmrope.png" alt="图3：TMRoPE 示意——视频 token 携带 (t,h,w) 三元位置，音频按 40ms 推进（论文原图）" /></p>
+<ul>
+<li><strong>是什么</strong>：在 Qwen-VL 的 M-RoPE（把旋转位置编码拆成 时间/高/宽 三段）基础上，给时间分量注入<strong>绝对时间</strong>：1 个时间 ID 恒等于 40ms 音频。</li>
+<li><strong>为什么之前不行</strong>：M-RoPE 的时间轴是&quot;帧序号&quot;而不是真实时间，视频帧率不固定时，帧序号无法与音频的物理时间对齐；LVLM 索性不处理音画同步。</li>
+<li><strong>怎么做到</strong>（详见 §5 公式）：文本三段 ID 相同（退化成 1D-RoPE）；音频用绝对时间 ID（t/40ms）；图像时间 ID 恒定、高宽 ID 独立编号；视频按每帧实际时间动态分配时间 ID（动态帧率采样保证 40ms 对齐），高宽沿用图像规则。多模态拼接时，下一模态的起始 ID = 上一模态最大 ID + 1。对带音轨的视频，按<strong>每 2 秒实际时间</strong>切块，块内&quot;先视觉后音频&quot;交错排列。</li>
+<li><strong>代价与权衡</strong>：交错让序列变长（同一秒内容出现两份位置 ID 段）；2 秒粒度是延迟/质量的折中，块内音画对齐精度受块边界影响；对&quot;无声视频&quot;时间 ID 退化为帧序。</li>
+</ul>
+<h3 id="43-输入侧流式块状编码支持-chunked-prefill"><a class="markdownIt-Anchor" href="#43-输入侧流式块状编码支持-chunked-prefill"></a> 4.3 输入侧流式：块状编码支持 chunked prefill</h3>
+<ul>
+<li>音频编码器从&quot;全长注意力&quot;改为<strong>按 2 秒分块的块内注意力</strong>，可以随对话流式喂入；</li>
+<li>视觉编码器沿用 Qwen2.5-VL：patch 14、相邻 2×2 token 经 MLP 合并成 1 个、flash attention，图/视频/多分辨率图可打包成一条序列；</li>
+<li>每张图当作两张相同帧处理，与音频帧率量级一致。</li>
+</ul>
+<h3 id="44-输出侧流式滑窗-dit-解码"><a class="markdownIt-Anchor" href="#44-输出侧流式滑窗-dit-解码"></a> 4.4 输出侧流式：滑窗 DiT 解码</h3>
+<p><img src="assets/fig4-sliding-window-dit.png" alt="图4：DiT 滑窗块注意力注意力掩码——当前块可见过去 2 块与未来 1 块（论文原图）" /></p>
+<ul>
+<li><strong>是什么</strong>：语音 token → 波形的解码器用 Flow-Matching DiT 生成 mel 谱，再接改造过的 BigVGAN 转波形；DiT 的感受野被滑窗注意力<strong>限制为 4 blocks（回看 2 + 当前 1 + 前瞻 1）</strong>，BigVGAN 同样按块流式。</li>
+<li><strong>为什么之前不行</strong>：DiT 全序列注意力意味着要等整段语音 token 生成完才能解码，首包延迟不可接受。</li>
+<li><strong>怎么做到</strong>：相邻 codec token 分块，注意力掩码按块滑动，每块只要凑齐&quot;前 2 块 + 后 1 块&quot;上下文即可生成，块间流水推进。</li>
+<li><strong>代价</strong>：感受野受限会损失长程韵律一致性（换气、语速漂移），这是流式换延迟的典型折中。</li>
+</ul>
+<h3 id="45-训练配方"><a class="markdownIt-Anchor" href="#45-训练配方"></a> 4.5 训练配方</h3>
+<ul>
+<li><strong>预训练三阶段</strong>：① 冻结 LLM，只训音频/视觉编码器（先 adapter 后 encoder；LLM←Qwen2.5，视觉←Qwen2.5-VL，音频←Whisper-large-v3 初始化）；② 全参数解冻，混入 <strong>+800B 图像/视频 token、+300B 音频 token、+100B 带音轨视频 token</strong>（此前阶段序列上限 8192）；③ 长序列阶段扩到 <strong>32768</strong> 训练长音视频。</li>
+<li><strong>后训练</strong>：Thinker 用 ChatML 格式指令数据（纯文本/视觉/音频/混合对话）；Talker 走三阶段——ICL 上下文续写（语音续写 next-token + 音色解耦，防&quot;罕见文本模式绑定特定嗓音&quot;）→ <strong>DPO</strong>（三元组按 WER 与标点停顿错误率的 reward 排序）→ 多说话人指令微调。</li>
+</ul>
+<hr />
+<h2 id="5-方法细节公式"><a class="markdownIt-Anchor" href="#5-方法细节公式"></a> 5. 方法细节（公式）</h2>
+<h3 id="51-论文唯一的显式公式talker-的-dpo-目标原文-eq-143"><a class="markdownIt-Anchor" href="#51-论文唯一的显式公式talker-的-dpo-目标原文-eq-143"></a> 5.1 论文唯一的显式公式：Talker 的 DPO 目标（原文 Eq. 1，§4.3）</h3>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="script">L</mi><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">O</mi></mrow></msub><mo stretchy="false">(</mo><msub><mi mathvariant="script">P</mi><mi>θ</mi></msub><mo separator="true">;</mo><mtext> </mtext><msub><mi mathvariant="script">P</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo stretchy="false">)</mo><mo>=</mo><mo>−</mo><mtext> </mtext><msub><mi mathvariant="double-struck">E</mi><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mtext> </mtext><msub><mi>y</mi><mi>w</mi></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>y</mi><mi>l</mi></msub><mo stretchy="false">)</mo><mo>∼</mo><mi mathvariant="script">D</mi></mrow></msub><mrow><mo fence="true">[</mo><mi>log</mi><mo>⁡</mo><mi>σ</mi><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi>β</mi><mi>log</mi><mo>⁡</mo><mfrac><mrow><msub><mi mathvariant="script">P</mi><mi>θ</mi></msub><mo stretchy="false">(</mo><msub><mi>y</mi><mi>w</mi></msub><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><mrow><msub><mi mathvariant="script">P</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo stretchy="false">(</mo><msub><mi>y</mi><mi>w</mi></msub><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow></mfrac><mo>−</mo><mi>β</mi><mi>log</mi><mo>⁡</mo><mfrac><mrow><msub><mi mathvariant="script">P</mi><mi>θ</mi></msub><mo stretchy="false">(</mo><msub><mi>y</mi><mi>l</mi></msub><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><mrow><msub><mi mathvariant="script">P</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo stretchy="false">(</mo><msub><mi>y</mi><mi>l</mi></msub><mo>∣</mo><mi>x</mi><mo stretchy="false">)</mo></mrow></mfrac><mo fence="true">)</mo></mrow><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">\mathcal{L}_{\mathrm{DPO}}(\mathcal{P}_\theta;\ \mathcal{P}_{\mathrm{ref}})
+= -\,\mathbb{E}_{(x,\,y_w,\,y_l)\sim\mathcal{D}}
+\left[
+\log\sigma\!\left(
+\beta \log\frac{\mathcal{P}_\theta(y_w\mid x)}{\mathcal{P}_{\mathrm{ref}}(y_w\mid x)}
+-\beta \log\frac{\mathcal{P}_\theta(y_l\mid x)}{\mathcal{P}_{\mathrm{ref}}(y_l\mid x)}
+\right)
+\right]
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord"><span class="mord mathcal">L</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">D</span><span class="mord mathrm mtight">P</span><span class="mord mathrm mtight">O</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">;</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">r</span><span class="mord mathrm mtight">e</span><span class="mord mathrm mtight" style="margin-right:0.07778em;">f</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.40003em;vertical-align:-0.95003em;"></span><span class="mord">−</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord"><span class="mord mathbb">E</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight">x</span><span class="mpunct mtight">,</span><span class="mspace mtight" style="margin-right:0.19516666666666668em;"></span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.16454285714285719em;"><span style="top:-2.357em;margin-left:-0.03588em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span><span class="mpunct mtight">,</span><span class="mspace mtight" style="margin-right:0.19516666666666668em;"></span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3487714285714287em;margin-left:-0.03588em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight" style="margin-right:0.01968em;">l</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15122857142857138em;"><span></span></span></span></span></span></span><span class="mclose mtight">)</span><span class="mrel mtight">∼</span><span class="mord mtight"><span class="mord mathcal mtight" style="margin-right:0.02778em;">D</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">σ</span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">r</span><span class="mord mathrm mtight">e</span><span class="mord mathrm mtight" style="margin-right:0.07778em;">f</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord mathnormal" style="margin-right:0.05278em;">β</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">r</span><span class="mord mathrm mtight">e</span><span class="mord mathrm mtight" style="margin-right:0.07778em;">f</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.01968em;">l</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathcal" style="margin-right:0.08222em;">P</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.01968em;">l</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span></p>
+<p>其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.43056em;vertical-align:0em;"></span><span class="mord mathnormal">x</span></span></span></span> 为输入序列（含输入文本），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>w</mi></msub><mi mathvariant="normal">/</mi><msub><mi>y</mi><mi>l</mi></msub></mrow><annotation encoding="application/x-tex">y_w/y_l</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.01968em;">l</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 是按 reward 排序的&quot;好/坏&quot;语音序列，reward 依据 <strong>WER 与标点停顿错误率</strong>构造。直觉：预训练语料的标签噪声和发音错误让 Talker 学会&quot;幻觉发音&quot;，DPO 用偏好对把它压下去——这是 test-hard WER 从 7.97（ICL）降到 6.54（RL）的直接来源。</p>
+<h3 id="52-tmrope-的时间空间位置分配形式化整理原文-22-为文字描述标注解读视角"><a class="markdownIt-Anchor" href="#52-tmrope-的时间空间位置分配形式化整理原文-22-为文字描述标注解读视角"></a> 5.2 TMRoPE 的时间/空间位置分配（形式化整理，原文 §2.2 为文字描述；标注&quot;解读视角&quot;）</h3>
+<p>记模态 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.43056em;vertical-align:0em;"></span><span class="mord mathnormal">m</span></span></span></span> 的 token 序列，RoPE 三段分量为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><msub><mi>p</mi><mi>t</mi></msub><mo separator="true">,</mo><msub><mi>p</mi><mi>h</mi></msub><mo separator="true">,</mo><msub><mi>p</mi><mi>w</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(p_t, p_h, p_w)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，帧时长 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mo>=</mo><mn>40</mn><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">\Delta=40\mathrm{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">Δ</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mord"><span class="mord mathrm">m</span><span class="mord mathrm">s</span></span></span></span></span>：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>文本:</mtext><mspace width="1em"/><mo stretchy="false">(</mo><msub><mi>p</mi><mi>t</mi></msub><mo separator="true">,</mo><msub><mi>p</mi><mi>h</mi></msub><mo separator="true">,</mo><msub><mi>p</mi><mi>w</mi></msub><msub><mo stretchy="false">)</mo><mi>i</mi></msub><mo>=</mo><mo stretchy="false">(</mo><mi>i</mi><mo separator="true">,</mo><mtext> </mtext><mi>i</mi><mo separator="true">,</mo><mtext> </mtext><mi>i</mi><mo stretchy="false">)</mo><mspace width="2em"/><mtext>（退化为一维 RoPE）</mtext></mrow><annotation encoding="application/x-tex">\text{文本:}\quad (p_t,p_h,p_w)_i=(i,\,i,\,i) \qquad\text{（退化为一维 RoPE）}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord cjk_fallback">文本</span><span class="mord">:</span></span><span class="mspace" style="margin-right:1em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal">i</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:2em;"></span><span class="mord text"><span class="mord cjk_fallback">（退化为一维</span><span class="mord"> RoPE</span><span class="mord cjk_fallback">）</span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>音频:</mtext><mspace width="1em"/><msub><mi>p</mi><mi>t</mi></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mi>t</mi><mi mathvariant="normal">Δ</mi></mfrac><mo fence="true">⌋</mo></mrow><mo separator="true">,</mo><mspace width="1em"/><mo stretchy="false">(</mo><msub><mi>p</mi><mi>h</mi></msub><mo separator="true">,</mo><msub><mi>p</mi><mi>w</mi></msub><mo stretchy="false">)</mo><mo>=</mo><mtext>恒定共享 ID</mtext></mrow><annotation encoding="application/x-tex">\text{音频:}\quad p_t=\left\lfloor \frac{t}{\Delta} \right\rfloor,\quad (p_h,p_w)=\text{恒定共享 ID}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8777699999999999em;vertical-align:-0.19444em;"></span><span class="mord text"><span class="mord cjk_fallback">音频</span><span class="mord">:</span></span><span class="mspace" style="margin-right:1em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.40003em;vertical-align:-0.95003em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.29208em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">Δ</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord text"><span class="mord cjk_fallback">恒定共享</span><span class="mord"> ID</span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>图像:</mtext><mspace width="1em"/><msub><mi>p</mi><mi>t</mi></msub><mo>=</mo><mtext>const</mtext><mo separator="true">,</mo><mspace width="1em"/><msub><mi>p</mi><mi>h</mi></msub><mo>=</mo><mi>r</mi><mo separator="true">,</mo><mtext> </mtext><msub><mi>p</mi><mi>w</mi></msub><mo>=</mo><mi>c</mi><mtext>  </mtext><mo stretchy="false">(</mo><mtext>按 token 在图中的行列</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{图像:}\quad p_t=\text{const},\quad p_h=r,\ p_w=c\ \ (\text{按 token 在图中的行列})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8777699999999999em;vertical-align:-0.19444em;"></span><span class="mord text"><span class="mord cjk_fallback">图像</span><span class="mord">:</span></span><span class="mspace" style="margin-right:1em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.80952em;vertical-align:-0.19444em;"></span><span class="mord text"><span class="mord">const</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">r</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">c</span><span class="mspace"> </span><span class="mspace"> </span><span class="mopen">(</span><span class="mord text"><span class="mord cjk_fallback">按</span><span class="mord"> token </span><span class="mord cjk_fallback">在图中的行列</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>视频(带音轨):</mtext><mspace width="1em"/><msub><mi>p</mi><mi>t</mi></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><msub><mi>τ</mi><mrow><mtext>frame</mtext><mo stretchy="false">(</mo><mi>r</mi><mo separator="true">,</mo><mi>c</mi><mo stretchy="false">)</mo></mrow></msub><mi mathvariant="normal">Δ</mi></mfrac><mo fence="true">⌋</mo></mrow><mo separator="true">,</mo><mspace width="1em"/><msub><mi>p</mi><mi>h</mi></msub><mo>=</mo><mi>r</mi><mo separator="true">,</mo><mtext> </mtext><msub><mi>p</mi><mi>w</mi></msub><mo>=</mo><mi>c</mi></mrow><annotation encoding="application/x-tex">\text{视频(带音轨):}\quad p_t=\left\lfloor \frac{\tau_{\text{frame}(r,c)}}{\Delta} \right\rfloor,\quad p_h=r,\ p_w=c
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord cjk_fallback">视频</span><span class="mord">(</span><span class="mord cjk_fallback">带音轨</span><span class="mord">):</span></span><span class="mspace" style="margin-right:1em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.8617599999999999em;vertical-align:-0.686em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size2">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.17576em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">Δ</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.7451999999999996em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1132em;">τ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:-0.1132em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">frame</span></span><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.02778em;">r</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">c</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size2">⌋</span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">r</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.43056em;vertical-align:0em;"></span><span class="mord mathnormal">c</span></span></span></span></span></p>
+<p>多模态接缝的编号规则（解读视角的等价写法）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>start</mtext><mo stretchy="false">(</mo><msub><mi>m</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn><mo>+</mo><munder><mo><mi>max</mi><mo>⁡</mo></mo><mrow><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">p</mi></mrow><mo>∈</mo><mo stretchy="false">{</mo><mi>t</mi><mo separator="true">,</mo><mi>h</mi><mo separator="true">,</mo><mi>w</mi><mo stretchy="false">}</mo></mrow></munder><mtext> end</mtext><mo stretchy="false">(</mo><msub><mi>m</mi><mi>k</mi></msub><mo separator="true">,</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{start}(m_{k+1}) = 1 + \max_{\mathrm{comp}\in\{t,h,w\}}\ \text{end}(m_k, \mathrm{comp})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">start</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.716em;vertical-align:-0.966em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.43055999999999994em;"><span style="top:-2.3089999999999997em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">c</span><span class="mord mathrm mtight">o</span><span class="mord mathrm mtight">m</span><span class="mord mathrm mtight">p</span></span><span class="mrel mtight">∈</span><span class="mopen mtight">{</span><span class="mord mathnormal mtight">t</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">h</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.02691em;">w</span><span class="mclose mtight">}</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">max</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.966em;"><span></span></span></span></span></span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">end</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathrm">c</span><span class="mord mathrm">o</span><span class="mord mathrm">m</span><span class="mord mathrm">p</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>带音轨视频按真实时间每 2 秒切块、块内&quot;视觉在前、音频在后&quot;：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>seq</mtext><mo>=</mo><mo fence="false">[</mo><mtext> </mtext><msub><mi>V</mi><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>2</mn><mi>s</mi><mo stretchy="false">)</mo></mrow></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>A</mi><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>2</mn><mi>s</mi><mo stretchy="false">)</mo></mrow></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>V</mi><mrow><mo stretchy="false">[</mo><mn>2</mn><mi>s</mi><mo separator="true">,</mo><mn>4</mn><mi>s</mi><mo stretchy="false">)</mo></mrow></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>A</mi><mrow><mo stretchy="false">[</mo><mn>2</mn><mi>s</mi><mo separator="true">,</mo><mn>4</mn><mi>s</mi><mo stretchy="false">)</mo></mrow></msub><mo separator="true">,</mo><mtext> </mtext><mo>…</mo><mtext> </mtext><mo fence="false">]</mo></mrow><annotation encoding="application/x-tex">\text{seq} = \big[\,V_{[0,2s)},\ A_{[0,2s)},\ V_{[2s,4s)},\ A_{[2s,4s)},\ \dots\,\big]
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord text"><span class="mord">seq</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.2051999999999998em;vertical-align:-0.3551999999999999em;"></span><span class="mord"><span class="delimsizing size1">[</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">[</span><span class="mord mtight">0</span><span class="mpunct mtight">,</span><span class="mord mtight">2</span><span class="mord mathnormal mtight">s</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">[</span><span class="mord mtight">0</span><span class="mpunct mtight">,</span><span class="mord mtight">2</span><span class="mord mathnormal mtight">s</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">[</span><span class="mord mtight">2</span><span class="mord mathnormal mtight">s</span><span class="mpunct mtight">,</span><span class="mord mtight">4</span><span class="mord mathnormal mtight">s</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">[</span><span class="mord mtight">2</span><span class="mord mathnormal mtight">s</span><span class="mpunct mtight">,</span><span class="mord mtight">4</span><span class="mord mathnormal mtight">s</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="delimsizing size1">]</span></span></span></span></span></span></p>
+<h3 id="53-音频帧率与下采样推导解读视角数值全部取自原文-22"><a class="markdownIt-Anchor" href="#53-音频帧率与下采样推导解读视角数值全部取自原文-22"></a> 5.3 音频帧率与下采样推导（解读视角，数值全部取自原文 §2.2）</h3>
+<p>理解侧：原始波形重采样到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mi>s</mi></msub><mo>=</mo><mn>16</mn><mtext> </mtext><mrow><mi mathvariant="normal">k</mi><mi mathvariant="normal">H</mi><mi mathvariant="normal">z</mi></mrow></mrow><annotation encoding="application/x-tex">f_s = 16\,\mathrm{kHz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8888799999999999em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.10764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">s</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.69444em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">6</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathrm">k</span><span class="mord mathrm">H</span><span class="mord mathrm">z</span></span></span></span></span> → 128 通道 mel 谱，窗长 25ms、hop 10ms（每秒 100 帧 mel）→ 音频编码器（Qwen2-Audio 结构、Whisper-large-v3 初始化）内部对 mel 帧做约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">4\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">×</span></span></span></span> 的聚合下采样：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>编码帧率</mtext><mo>=</mo><mfrac><mrow><mn>100</mn><mtext> mel帧/s</mtext></mrow><mn>4</mn></mfrac><mo>=</mo><mn>25</mn><mtext> 帧/s</mtext><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><mtext>每帧</mtext><mo>≈</mo><mn>40</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">\text{编码帧率} = \frac{100\ \text{mel帧/s}}{4} = 25\ \text{帧/s} \;\Longleftrightarrow\; \text{每帧} \approx 40\,\mathrm{ms}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord text"><span class="mord cjk_fallback">编码帧率</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.113em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mord">0</span><span class="mord">0</span><span class="mspace"> </span><span class="mord text"><span class="mord">mel</span><span class="mord cjk_fallback">帧</span><span class="mord">/s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mord">5</span><span class="mspace"> </span><span class="mord text"><span class="mord cjk_fallback">帧</span><span class="mord">/s</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord text"><span class="mord cjk_fallback">每帧</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathrm">m</span><span class="mord mathrm">s</span></span></span></span></span></span></p>
+<p>这 40ms 正是 TMRoPE 的 1 个时间 ID 的物理含义，也决定了&quot;音频序列长度 = 秒数 × 25&quot;的显存账。生成侧：qwen-tts-tokenizer 输出的 codec token 经 DiT（Flow-Matching 生成 mel）+ BigVGAN 还原为 <strong>24 kHz</strong> 波形（采样率来自官方 README）。</p>
+<blockquote>
+<p><strong>查证</strong>：社区常说本文有 “AuT 音频 tokenizer（12.5Hz）”——<strong>本篇论文与官方 README 均未出现 AuT 或 12.5Hz</strong>；12.5Hz 是后续 Qwen3 系列公开的语音 tokenizer 规格（Qwen3-TTS 开源 12Hz 档 tokenizer，社区讨论其与 Qwen3-Omni Talker 内置 tokenizer 的关系）。本文论文只披露了理解侧 40ms/帧（25Hz）。凡引用 12.5Hz 于本篇的均属张冠李戴。</p>
+</blockquote>
+<hr />
+<h2 id="6-实验证据复盘"><a class="markdownIt-Anchor" href="#6-实验证据复盘"></a> 6. 实验证据复盘</h2>
+<h3 id="61-理解侧基准全部数字经-pdf-原文核对"><a class="markdownIt-Anchor" href="#61-理解侧基准全部数字经-pdf-原文核对"></a> 6.1 理解侧基准（全部数字经 PDF 原文核对）</h3>
+<p><strong>Text→Text</strong>（论文表 1，7B 档对比，节选）：</p>
+<table>
+<thead>
+<tr>
+<th>基准</th>
+<th>Qwen2-7B</th>
+<th>Qwen2.5-7B</th>
+<th>Qwen2.5-Omni-7B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU-Pro</td>
+<td>44.1</td>
+<td>56.3</td>
+<td>47.0</td>
+</tr>
+<tr>
+<td>MMLU-redux</td>
+<td>67.3</td>
+<td>75.4</td>
+<td>71.0</td>
+</tr>
+<tr>
+<td>GPQA</td>
+<td>34.3</td>
+<td>36.4</td>
+<td>30.8</td>
+</tr>
+<tr>
+<td>MATH</td>
+<td>52.9</td>
+<td>75.5</td>
+<td>71.5</td>
+</tr>
+<tr>
+<td>GSM8K</td>
+<td>85.7</td>
+<td>91.6</td>
+<td>88.7</td>
+</tr>
+<tr>
+<td>HumanEval</td>
+<td>79.9</td>
+<td>84.8</td>
+<td>78.7</td>
+</tr>
+<tr>
+<td>LiveCodeBench</td>
+<td>23.9</td>
+<td>28.7</td>
+<td>24.6</td>
+</tr>
+</tbody>
+</table>
+<p>解读：纯文本能力整体落在 Qwen2-7B 与 Qwen2.5-7B 之间——多模态联合训练没有毁掉语言能力，但也没追平纯文本旗舰，这是&quot;统一&quot;的第一份代价。</p>
+<p><strong>语音指令跟随 vs 文本指令</strong>（论文表 4，* 表示约 90% 适合语音的文本指令；Omni/Qwen2-Audio 听语音，Qwen2-7B 读文本）：</p>
+<table>
+<thead>
+<tr>
+<th>基准</th>
+<th>Qwen2-7B（文本输入）</th>
+<th>Qwen2-Audio</th>
+<th>Qwen2.5-Omni-7B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMLU*</td>
+<td>69.3</td>
+<td>33.2</td>
+<td>65.6</td>
+</tr>
+<tr>
+<td>CEval*</td>
+<td>78.4</td>
+<td>38.6</td>
+<td>61.1</td>
+</tr>
+<tr>
+<td>IFEval*</td>
+<td>53.3</td>
+<td>15.6</td>
+<td>41.7</td>
+</tr>
+<tr>
+<td><strong>GSM8K</strong>*</td>
+<td><strong>82.3</strong></td>
+<td>18.4</td>
+<td><strong>85.4</strong></td>
+</tr>
+<tr>
+<td>Math23K*</td>
+<td>92.3</td>
+<td>23.0</td>
+<td>87.1</td>
+</tr>
+<tr>
+<td>Math401*</td>
+<td>75.5</td>
+<td>20.4</td>
+<td>62.2</td>
+</tr>
+</tbody>
+</table>
+<p>解读：这是全篇最有说服力的表——相对 Qwen2-Audio 的灾难性掉点（MMLU 33.2），Omni 把语音指令与文本输入的差距收窄到个位数，且 <strong>GSM8K 语音输入（85.4）反超文本输入（82.3）</strong>，说明 DPO+ICL 的 Talker 链路没有拖累推理。CEval/IFEval/Math401 仍落后 11~17 分，说明中文知识类与精细指令跟随仍有损耗。</p>
+<p><strong>音频理解/推理</strong>（论文表 2、3 节选）：</p>
+<table>
+<thead>
+<tr>
+<th>任务/基准</th>
+<th>对比</th>
+<th>Qwen2.5-Omni-7B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LibriSpeech test-clean / test-other (WER↓)</td>
+<td>Qwen2-Audio 1.6/3.6</td>
+<td>1.8 / <strong>3.4</strong></td>
+</tr>
+<tr>
+<td>CommonVoice15 en/zh (WER↓)</td>
+<td>Whisper-large-v3 9.3/12.8</td>
+<td><strong>7.6 / 5.2</strong></td>
+</tr>
+<tr>
+<td>Fleurs zh/en (WER↓)</td>
+<td>MinMo 3.0/3.8</td>
+<td><strong>3.0</strong> / 4.1</td>
+</tr>
+<tr>
+<td>WenetSpeech test-net/test-meeting</td>
+<td>MinMo 6.8/7.4</td>
+<td><strong>5.9</strong> / 7.7</td>
+</tr>
+<tr>
+<td>CoVoST2 en-de/de-en/en-zh/zh-en (BLEU)</td>
+<td>Qwen2-Audio 29.9/35.2/45.2/24.4</td>
+<td>30.2/37.7/41.4/<strong>29.4</strong></td>
+</tr>
+<tr>
+<td>SER Meld (Acc)</td>
+<td>Qwen-Audio 0.557</td>
+<td><strong>0.570</strong></td>
+</tr>
+<tr>
+<td>VSC VocalSound (Acc)</td>
+<td>Qwen2-Audio 0.939</td>
+<td>0.939</td>
+</tr>
+<tr>
+<td>MMAU Sound/Music/Speech/Avg</td>
+<td>Qwen2-Audio 54.95/50.98/42.04/49.20</td>
+<td><strong>67.87/69.16/59.76/65.60</strong></td>
+</tr>
+<tr>
+<td>VoiceBench Avg</td>
+<td>MiniCPM-o 71.69；Qwen2-Audio 55.35</td>
+<td><strong>74.12</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：ASR 上 Omni 并非全面第一（LibriSpeech test-clean 略逊 Qwen2-Audio，Fleurs en 略逊 MinMo），但在 MMAU 音频推理上以 65.60 对 49.20 拉开 16 分——&quot;理解&quot;从转写能力转向了推理能力。</p>
+<p><strong>图像/视频/多模态</strong>（论文表 5、7、8 节选）：</p>
+<table>
+<thead>
+<tr>
+<th>基准</th>
+<th>Qwen2.5-VL-7B</th>
+<th>其他最佳</th>
+<th>Qwen2.5-Omni-7B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MMMU val</td>
+<td>58.6</td>
+<td>53.9 (Baichuan-Omni-1.5)</td>
+<td><strong>59.2</strong></td>
+</tr>
+<tr>
+<td>DocVQA test</td>
+<td><strong>95.7</strong></td>
+<td>93.5</td>
+<td>95.2</td>
+</tr>
+<tr>
+<td>MME-RealWorld en</td>
+<td>57.4</td>
+<td>—</td>
+<td><strong>61.6</strong></td>
+</tr>
+<tr>
+<td>Video-MME w/ sub</td>
+<td>71.6</td>
+<td>67.9</td>
+<td><strong>72.4</strong></td>
+</tr>
+<tr>
+<td>EgoSchema test</td>
+<td>65.0</td>
+<td>63.2</td>
+<td><strong>68.6</strong></td>
+</tr>
+<tr>
+<td>RefCOCO val（grounding）</td>
+<td>90.0</td>
+<td>Grounding-DINO 90.6</td>
+<td><strong>90.5</strong></td>
+</tr>
+<tr>
+<td>ODinW 开放词汇检测 (mAP)</td>
+<td>37.3</td>
+<td>Grounding-DINO 55.0</td>
+<td>42.2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>OmniBench</strong>（论文表 8，音画文三模态联合推理，完整对比）：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>Speech</th>
+<th>Sound Event</th>
+<th>Music</th>
+<th>Avg</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini-1.5-Pro</td>
+<td>42.67%</td>
+<td>42.26%</td>
+<td>46.23%</td>
+<td>42.91%</td>
+</tr>
+<tr>
+<td>MIO-Instruct (7B)</td>
+<td>36.96%</td>
+<td>33.58%</td>
+<td>11.32%</td>
+<td>33.80%</td>
+</tr>
+<tr>
+<td>AnyGPT (7B)</td>
+<td>17.77%</td>
+<td>20.75%</td>
+<td>13.21%</td>
+<td>18.04%</td>
+</tr>
+<tr>
+<td>video-SALMONN (13B)</td>
+<td>34.11%</td>
+<td>31.70%</td>
+<td>56.60%</td>
+<td>35.64%</td>
+</tr>
+<tr>
+<td>MiniCPM-o</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>40.5%</td>
+</tr>
+<tr>
+<td>Baichuan-Omni-1.5</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>42.9%</td>
+</tr>
+<tr>
+<td><strong>Qwen2.5-Omni-7B</strong></td>
+<td><strong>55.25%</strong></td>
+<td><strong>60.00%</strong></td>
+<td>52.83%</td>
+<td><strong>56.13%</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：以 AnyGPT 为代表的&quot;统一离散 token&quot;路线在音画联合推理上只有 18%，而 Omni 超过闭源 Gemini-1.5-Pro 13 分——这是&quot;分脑 + TMRoPE&quot;路线最直接的胜利证据。</p>
+<h3 id="62-生成侧基准xspeech"><a class="markdownIt-Anchor" href="#62-生成侧基准xspeech"></a> 6.2 生成侧基准（X→Speech）</h3>
+<p><strong>Zero-shot TTS</strong>（论文表 9，seed-tts-eval，WER↓ / 说话人相似度 SIM↑）：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>WER test-zh</th>
+<th>WER test-en</th>
+<th>WER test-hard</th>
+<th>SIM zh/en/hard</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Seed-TTS (ICL)</td>
+<td>1.11</td>
+<td>2.24</td>
+<td>7.58</td>
+<td>0.796/0.762/0.776</td>
+</tr>
+<tr>
+<td>Seed-TTS (RL)</td>
+<td><strong>1.00</strong></td>
+<td><strong>1.94</strong></td>
+<td><strong>6.42</strong></td>
+<td>0.801/0.766/0.782</td>
+</tr>
+<tr>
+<td>MaskGCT</td>
+<td>2.27</td>
+<td>2.62</td>
+<td>10.27</td>
+<td>0.774/0.714/0.748</td>
+</tr>
+<tr>
+<td>CosyVoice 2</td>
+<td>1.45</td>
+<td>2.57</td>
+<td>6.83</td>
+<td>0.748/0.652/0.724</td>
+</tr>
+<tr>
+<td>Qwen2.5-Omni (ICL)</td>
+<td>1.70</td>
+<td>2.72</td>
+<td>7.97</td>
+<td>0.752/0.632/0.747</td>
+</tr>
+<tr>
+<td>Qwen2.5-Omni (RL)</td>
+<td>1.42</td>
+<td>2.33</td>
+<td><strong>6.54</strong></td>
+<td>0.754/0.641/<strong>0.752</strong></td>
+</tr>
+</tbody>
+</table>
+<p>解读：ICL 版本其实<strong>逊于</strong> CosyVoice 2（test-hard 7.97 vs 6.83）；是 DPO 阶段把 test-hard 从 7.97 拉到 6.54 才反超——论文坦诚地把 RL 前后两行都放出来，恰好证明&quot;语音幻觉&quot;是真实问题。SIM 上则始终略逊专门的 zero-shot TTS（Seed-TTS 0.801 vs 0.754），符合&quot;对话模型音色保真不做最优&quot;的定位。</p>
+<p><strong>单说话人微调</strong>（论文表 10）：4 个微调音色 A–D 的 WER（zh 1.28–1.37 / hard 6.43–7.25）稳定在 RL 基线附近；NMOS 主观自然度 zh 4.46–4.51、en 4.51–4.62，对照真人录音 zh 4.51——英文 NMOS（4.62）甚至高于真人对照（表中未给 en 真人值），可以说自然度这一项打平了人类。</p>
+<h3 id="63-被后续工作验证推翻的部分"><a class="markdownIt-Anchor" href="#63-被后续工作验证推翻的部分"></a> 6.3 被后续工作验证/推翻的部分</h3>
+<ul>
+<li>被验证：Thinker-Talker 隐传递 + TTS-Codec 的组合被后续 Qwen3-Omni 延续并加强；&quot;语音指令接近文本&quot;的结论也被 MinMo、Baichuan-Omni-1.5 等复现。</li>
+<li>被刷新：本文在 Fleurs/CoVoST2 部分语言方向已逊于同期 MinMo（de-en 37.7 vs 39.9）；后续 Qwen3-Omni、MinMo 在 OmniBench/MMAU 等基准上进一步领先。</li>
+<li>论文自认的遗留问题：视频 OCR、音画协同理解是&quot;学术研究长期忽视&quot;的方向（结论 §6），也预告了扩展输出模态（图像/视频/音乐）的后续工作。</li>
+</ul>
+<hr />
+<h2 id="7-开源仓库导读"><a class="markdownIt-Anchor" href="#7-开源仓库导读"></a> 7. 开源仓库导读</h2>
+<p>仓库 <a target="_blank" rel="noopener" href="https://github.com/QwenLM/Qwen2.5-Omni">QwenLM/Qwen2.5-Omni</a>（Apache-2.0），权重同步 HF / ModelScope。</p>
+<p><strong>关键路径</strong>：<code>web_demo.py</code>（Gradio 全模态 demo，<code>--flash-attn2</code> 启动）、<code>cookbooks/</code>（7 个场景 notebook：universal_audio_understanding、voice_chatting、screen_recording_interaction、video_information_extracting、omni_chatting_for_music/math、multi_round_omni_chatting）、<code>requirements.txt</code>、Docker 镜像 <code>qwenllm/qwen-omni:2.5-cu121</code>。</p>
+<p><strong>最小跑通路径（transformers）</strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">pip install transformers==4.52.3 accelerate</span><br><span class="line">pip install <span class="string">&quot;qwen-omni-utils[decord]&quot;</span> -U        <span class="comment"># 视频解码后端可 FORCE_QWENVL_VIDEO_READER 切换</span></span><br><span class="line">pip install flash-attn --no-build-isolation      <span class="comment"># 推荐，需 bf16/fp16</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> transformers <span class="keyword">import</span> Qwen2_5OmniForConditionalGeneration, Qwen2_5OmniProcessor</span><br><span class="line">model = Qwen2_5OmniForConditionalGeneration.from_pretrained(</span><br><span class="line">    <span class="string">&quot;Qwen/Qwen2.5-Omni-7B&quot;</span>, dtype=<span class="string">&quot;auto&quot;</span>, device_map=<span class="string">&quot;auto&quot;</span>,</span><br><span class="line">    attn_implementation=<span class="string">&quot;flash_attention_2&quot;</span>)</span><br><span class="line">processor = Qwen2_5OmniProcessor.from_pretrained(<span class="string">&quot;Qwen/Qwen2.5-Omni-7B&quot;</span>)</span><br><span class="line">conversation = [&#123;<span class="string">&quot;role&quot;</span>: <span class="string">&quot;system&quot;</span>, <span class="string">&quot;content&quot;</span>:</span><br><span class="line">    <span class="string">&quot;You are Qwen, a virtual human developed by the Qwen Team, ...&quot;</span>&#125;,   <span class="comment"># 固定 system prompt，否则语音输出异常</span></span><br><span class="line">    &#123;<span class="string">&quot;role&quot;</span>: <span class="string">&quot;user&quot;</span>, <span class="string">&quot;content&quot;</span>: [&#123;<span class="string">&quot;type&quot;</span>: <span class="string">&quot;video&quot;</span>, <span class="string">&quot;video&quot;</span>: <span class="string">&quot;path&quot;</span>&#125;,</span><br><span class="line">     &#123;<span class="string">&quot;type&quot;</span>: <span class="string">&quot;text&quot;</span>, <span class="string">&quot;text&quot;</span>: <span class="string">&quot;视频里的人在说什么？&quot;</span>&#125;]&#125;]</span><br><span class="line">text = processor.apply_chat_template(conversation, add_generation_prompt=<span class="literal">True</span>, tokenize=<span class="literal">False</span>)</span><br><span class="line">audio, image, video = process_mm_info(conversation, use_audio_in_video=<span class="literal">True</span>)   <span class="comment"># use_audio_in_video 三处必须一致</span></span><br><span class="line">inputs = processor(text=text, audio=audio, images=image, videos=video, ...)</span><br><span class="line">out = model.generate(**inputs, use_audio_in_video=<span class="literal">True</span>,</span><br><span class="line">                     speaker=<span class="string">&quot;Chelsie&quot;</span>)            <span class="comment"># 开源内置音色：Chelsie（默认）/ Ethan</span></span><br><span class="line">sf.write(<span class="string">&quot;out.wav&quot;</span>, out.audios.reshape(-<span class="number">1</span>).detach().cpu().numpy(), samplerate=<span class="number">24000</span>)</span><br></pre></td></tr></table></figure>
+<p><strong>语音输出调用链</strong>（对应论文架构）：<code>generate(..., return_audio=True)</code> → Talker 流式吐 codec token → <code>code2wav</code>（Flow-Matching DiT 滑窗生成 mel）→ BigVGAN → <strong>24 kHz</strong> 波形。<code>model.disable_talker()</code> 可省约 2GB 显存并强制 <code>return_audio=False</code>（纯文本场景）；批量推理仅支持 <code>return_audio=False</code>。<code>use_audio_in_video=True</code> 必须在 <code>process_mm_info</code> / <code>processor</code> / <code>generate</code> 三处一致，多轮对话不一致会出错。</p>
+<p><strong>vLLM 部署</strong>：pip 安装的 <code>vllm&gt;=0.8.5.post1</code> 长期<strong>只支持 Thinker（纯文本输出）</strong>；要音频输出需源码安装官方指路的 fork（<code>fyabc/vllm</code> 的 <code>qwen2_omni_public</code> 分支，指定 commit）并以 <code>--do-wave</code> 启动，支持 <code>--thinker-devices/--talker-devices/--code2wav-devices</code> 分卡部署。后续 vLLM 版本补齐了音频输出，但仍建议核对当时文档。</p>
+<p><strong>显存账</strong>（README，BF16 + flash-attn-2，7B）：15s 视频 31.11 GB、30s 41.85 GB、60s 60.19 GB（实际≥1.2 倍）；GPTQ-Int4/AWQ 降到 11.6/11.8 GB（15s）——量化优化包含按需加载权重、流式 code2wav、把 ODE 求解器从 RK4 降为 Euler。端侧 MNN：7B 峰值 5.8 GB，骁龙 8 Gen 1 解码 8.35 tok/s。</p>
+<hr />
+<h2 id="8-局限与争议"><a class="markdownIt-Anchor" href="#8-局限与争议"></a> 8. 局限与争议</h2>
+<p>以下均可在论文原文或官方渠道查证；标注&quot;解读视角&quot;的为本人推断。</p>
+<ol>
+<li><strong>流式延迟&quot;只讲机制、不给数&quot;</strong>：论文用四段式分析了首包延迟来源（输入编码、首 token→首语音 token、语音→波形、架构本身），但全文没有给出任何端到端首包延迟实测值。“实时感&quot;停留在架构设计层面，无法横向验证。（解读视角：这是被社区诟病最多的&quot;技术报告留白”。）</li>
+<li><strong>音色控制能力弱</strong>：开源 checkpoint 只有 Chelsie/Ethan 两个音色；论文的音色扩展路径是 speaker 微调（表 10 的 A–D 均为内测），且需要&quot;音色解耦&quot;技术防过拟合——对想做语音克隆/多角色对话的开发者是硬约束。</li>
+<li><strong>评测缺口</strong>：语音生成评测只覆盖&quot;给定文本的 TTS 式合成&quot;（论文自己承认 X→Speech 缺乏评测），<strong>对话式语音质量、打断/轮替（duplex）行为没有基准</strong>；与 Moshi 这类全双工模型不构成同场竞争。论文亦未报告 ELO 类人类偏好评分——部分文章把 “ELO/RtF” 归到本篇属于误引。</li>
+<li><strong>路线之争：双流 vs 单流</strong>：GLM-4-Voice、Step-Audio、AnyGPT 走&quot;语音离散 token 进同一序列&quot;，Moshi 走&quot;多流并行 RQ-Transformer&quot;。双流方案的隐表示传递保留了文本质量（表 1），但语音流没有独立的推理空间，不能&quot;用语音思考&quot;；且 Thinker 与 Talker 必须联合训练，社区难以单独替换升级 Talker。（解读视角，对比依据见本库 Stage 6 第 3 周横评。）</li>
+<li><strong>关键 codec 参数不透明</strong>：qwen-tts-tokenizer 的帧率、码率、codebook 规模论文均未披露；网上 “AuT 12.5Hz” 的说法出自后续 Qwen3 系列（Qwen3-TTS 开源 12Hz tokenizer），套在本文上是以讹传讹。</li>
+<li><strong>部署生态滞后</strong>：官方 vLLM 长期文本输出 only，音频输出要走 fork + <code>--do-wave</code>；transformers 侧语音输出绑定特定 system prompt 与 <code>use_audio_in_video</code> 三处一致性，工程易踩坑（README 均有明示）。</li>
+<li><strong>音画理解的已知短板</strong>：论文结论自述&quot;视频 OCR 与音画协同理解被学术研究忽视&quot;，OmniBench 56.13% 的绝对值离&quot;解决&quot;还远；2 秒交错块的粒度是延迟与对齐精度的折中。</li>
+<li><strong>后续版本的方向印证</strong>：Qwen3-Omni（2025-09）转向 MoE + 新音频编码器 + 多说话人 TTS，相当于官方承认 2.5-Omni 在帧率、音色扩展与推理效率上的改进空间。</li>
+</ol>
+<hr />
+<h2 id="9-与本知识库的衔接"><a class="markdownIt-Anchor" href="#9-与本知识库的衔接"></a> 9. 与本知识库的衔接</h2>
+<ul>
+<li><strong>直系章节</strong>：<code>/home/yyl/ObsidianLibraries/语音方向/Stage 6-语音大模型与 Omni 多模态/教程/第2周-Qwen2.5-Omni深度拆解.md</code>——本报告是其论文级底稿，架构图可直接复用 assets/。</li>
+<li><strong>范式脉络</strong>：<code>/home/yyl/ObsidianLibraries/语音方向/Stage 6-语音大模型与 Omni 多模态/教程/第1周-Speech-LLM三种范式与Qwen-Audio.md</code>（本文音频编码器的上游 Qwen2-Audio 与三大范式分类）。</li>
+<li><strong>路线对比展开</strong>：<code>/home/yyl/ObsidianLibraries/语音方向/Stage 6-语音大模型与 Omni 多模态/教程/第3周-MiniCPM-o-StepAudio-Moshi横评.md</code>——§8.4 双流 vs 单流之争的评测证据。</li>
+<li><strong>语音 codec 下游</strong>：<code>/home/yyl/ObsidianLibraries/语音方向/Stage 6-语音大模型与 Omni 多模态/教程/第4周-音频离散化与语音Codec深挖.md</code>（qwen-tts-tokenizer 所属的 codec 谱系）。</li>
+<li><strong>TTS 对手盘</strong>：<code>/home/yyl/ObsidianLibraries/语音方向/Stage 5-语音生成与零样本克隆/教程/第3-4周-CosyVoice2深度拆解.md</code>（表 9 直接对比对象 CosyVoice 2）；声码器与 Flow Matching 的原理铺垫在 <code>第1周-TTS全景与声码器演进.md</code>（同目录）。</li>
+<li><strong>视觉编码器与 M-RoPE 源流</strong>：<code>/home/yyl/ObsidianLibraries/VLM &amp; VLA/Stage 1-VLM 基础与架构深度拆解/教程/第1周-视觉编码器与表征基础.md</code>（675M ViT 的输入侧处理）；M-RoPE→TMRoPE 的演进对应 <code>第3周-主流VLM架构与图像Token全流程.md</code>。</li>
+<li><strong>DPO 公式出处</strong>：<code>/home/yyl/ObsidianLibraries/强化学习/10-RLHF-从奖励模型到PPO-DPO.md</code>——§5.1 Eq.1 的理论底座。</li>
+<li><strong>推理工程</strong>：<code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/</code>——§7 的 vLLM 部署限制与 chunked prefill 机制背景。</li>
+</ul>
+<hr />
+<h2 id="10-面试视角"><a class="markdownIt-Anchor" href="#10-面试视角"></a> 10. 面试视角</h2>
+<p><strong>Q1：为什么要拆成 Thinker-Talker 两条流，而不是像 AnyGPT 那样把语音 token 放进同一序列？</strong><br />
+要点：① 同序列自回归会模态互扰，文本推理被语音 token 污染（AnyGPT 类模型文本掉点明显）；② 双流让语音与文本并行产出，Talker 直接吃 Thinker 隐表示，文本没写完就能开口（流式低延迟）；③ 代价：必须端到端联合训练、KV cache 翻倍、Talker 与 Thinker 绑定。追问&quot;为什么还要喂离散文本 token&quot;——语义空间相近的词发音可能差异大，隐表示只表达语义相似性，需要采样 token 消除发音歧义。</p>
+<p><strong>Q2：TMRoPE 相比 M-RoPE 改了什么？一帧音频/视频 token 对应多长时间？</strong><br />
+要点：M-RoPE 时间轴是帧序号，TMRoPE 注入绝对时间——1 个时间 ID 恒等于 40ms；文本三段 ID 相同退化为 1D RoPE；图像时间 ID 恒定、高宽独立；视频按每帧实际时间动态分配 ID（动态帧率采样对齐 40ms）；多模态接缝&quot;上一模态最大 ID + 1&quot;起始；带音轨视频按 2 秒切块、先视觉后音频交错。</p>
+<p><strong>Q3：端到端语音对话的首包延迟有哪些来源？Qwen2.5-Omni 分别怎么压？</strong><br />
+要点：四段——输入编码延迟（音频 2s 块状注意力支持 chunked prefill、视觉 2×2 merge 减 token）；首文本 token 到首语音 token（Talker 吃 hidden，不等文本采样完）；首段语音到波形（滑窗 DiT：感受野 4 blocks = 回看 2 + 前瞻 1，BigVGAN 分块流式）；架构固有延迟（7B 规模、FLOPs）。能指出&quot;论文没给实测延迟数值&quot;是加分项。</p>
+<p><strong>Q4：Talker 的三阶段训练各自解决什么问题？DPO 的偏好对怎么构造？</strong><br />
+要点：① ICL 上下文续写——建立语义表示→语音的单调映射，学韵律/情绪/口音，音色解耦防&quot;罕见文本绑定嗓音&quot;；② DPO——三元组 (x, y_w, y_l) 按 WER + 标点停顿错误率的 reward 排序，压语音幻觉（test-hard WER 7.97→6.54）；③ 多说话人指令微调——自然度与可控性（NMOS 接近真人）。</p>
+<p><strong>Q5：语音指令跟随如何做到接近文本输入？哪个数字最能说明问题？</strong><br />
+要点：对比表 4——Qwen2-Audio 语音输入 MMLU 33.2 vs 文本 69.3，Omni 收窄到 65.6；最强证据是 GSM8K 语音输入 85.4 反超 Qwen2-7B 文本输入 82.3；同时坦承 CEval 61.1/IFEval 41.7 仍有差距，且该表用的是约 90% 适合语音化的指令子集（带 * 号），严谨性要指出。</p>
+<hr />
+<h2 id="附图片资产清单"><a class="markdownIt-Anchor" href="#附图片资产清单"></a> 附：图片资产清单</h2>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>来源</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>assets/fig1-capabilities.png</code></td>
+<td>论文 Fig 1（第 1 页，高分辨率重渲）</td>
+<td>四类对话场景 + 中央流水线总览</td>
+</tr>
+<tr>
+<td><code>assets/fig1b-pipeline-zoom.png</code></td>
+<td>Fig 1 局部裁切</td>
+<td>Codec Decoder→Talker→Thinker→编码器流水线</td>
+</tr>
+<tr>
+<td><code>assets/fig2-thinker-talker.png</code></td>
+<td>论文 Fig 2（第 3 页）</td>
+<td>Thinker-Talker 架构总图（双轨 token、编码器输入）</td>
+</tr>
+<tr>
+<td><code>assets/fig2b-talker-codec-zoom.png</code></td>
+<td>Fig 2 局部裁切</td>
+<td>Talker 双轨输入 + 流式 Codec Decoder 放大</td>
+</tr>
+<tr>
+<td><code>assets/fig3-tmrope.png</code></td>
+<td>论文 Fig 3（第 4 页）</td>
+<td>TMRoPE 三元位置分配与 2 秒交错时间轴</td>
+</tr>
+<tr>
+<td><code>assets/fig4-sliding-window-dit.png</code></td>
+<td>论文 Fig 4（第 5 页）</td>
+<td>DiT 滑窗块注意力掩码（回看 2 / 前瞻 1）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>图片全部由 arXiv 原文 PDF（2503.20215v1）经 docling/pymupdf 提取与重渲染，版权归 Qwen Team，仅用于学习解读。<br />
+数字核对说明：本文所有表格数字均从 PDF 原文逐项核对（pymupdf 提取原文比对 docling 解析结果）；10.7B 参数统计来自 HF safetensors 元数据；部署细节来自官方 README（2025 年版本）。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87/" rel="tag"># 论文</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-02-DeepSeek-R1-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="prev" title="DeepSeek-R1 · 解读报告">
+                  <i class="fa fa-angle-left"></i> DeepSeek-R1 · 解读报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-04-NVIDIA-Cosmos-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="next" title="NVIDIA-Cosmos · 解读报告">
+                  NVIDIA-Cosmos · 解读报告 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

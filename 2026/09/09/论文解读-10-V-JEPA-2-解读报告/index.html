@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="本篇是「论文解读」系列第 10 篇，方向：世界模型，与第 04 篇 NVIDIA Cosmos 同领域对照（JEPA 潜空间路线 vs 像素生成路线）。所有数字均与 arXiv 2506.09985 PDF 原文核对（48 页版，2025…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="V-JEPA-2 · 解读报告">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="本篇是「论文解读」系列第 10 篇，方向：世界模型，与第 04 篇 NVIDIA Cosmos 同领域对照（JEPA 潜空间路线 vs 像素生成路线）。所有数字均与 arXiv 2506.09985 PDF 原文核对（48 页版，2025…">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-overview-three-capabilities.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-masked-latent-prediction-and-ac-arch.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig3-scaling-ingredients.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig5-progressive-resolution-gpu-time.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig6-ac-teacher-forcing-rollout.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig7-planning-energy-minimization-mpc.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig9-energy-landscape.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig10-zero-shot-pick-place.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig15-world-model-rollout-decoded.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig15b-open-closed-gripper-physics.png">
+<meta property="article:published_time" content="2026-09-09T11:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.811Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="论文">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-overview-three-capabilities.png">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/","path":"2026/09/09/论文解读-10-V-JEPA-2-解读报告/","title":"V-JEPA-2 · 解读报告"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>V-JEPA-2 · 解读报告 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#10-v-jepa-2-%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB%E4%B8%8D%E7%94%9F%E6%88%90%E4%B8%80%E5%B8%A7%E5%83%8F%E7%B4%A0%E4%B9%9F%E8%83%BD%E7%90%86%E8%A7%A3-%E9%A2%84%E6%B5%8B-%E8%A7%84%E5%88%92%E7%9A%84%E4%B8%96%E7%95%8C%E6%A8%A1%E5%9E%8B"><span class="nav-number">1.</span> <span class="nav-text"> 10 · V-JEPA 2 深度解读：不生成一帧像素，也能&quot;理解、预测、规划&quot;的世界模型</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%AE%BA%E6%96%87%E6%A1%A3%E6%A1%88"><span class="nav-number">1.1.</span> <span class="nav-text"> 1. 论文档案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%80%9F%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text"> 2. 速览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E8%83%8C%E6%99%AF%E4%B8%8E%E5%8A%A8%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text"> 3. 背景与动机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%A0%B8%E5%BF%83%E5%88%9B%E6%96%B0%E6%8B%86%E8%A7%A3"><span class="nav-number">1.4.</span> <span class="nav-text"> 4. 核心创新拆解</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-%E6%8E%A9%E7%A0%81%E6%BD%9C%E7%A9%BA%E9%97%B4%E9%A2%84%E6%B5%8B%E6%8A%8A%E9%87%8D%E5%BB%BA%E6%8D%A2%E6%88%90%E9%A2%84%E6%B5%8B%E7%89%B9%E5%BE%81jepa-%E8%B7%AF%E7%BA%BF%E7%9A%84%E5%9C%B0%E5%9F%BA"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 4.1 掩码潜空间预测：把&quot;重建&quot;换成&quot;预测特征&quot;（JEPA 路线的地基）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-%E5%9B%9B%E4%B8%AA%E8%A7%84%E6%A8%A1%E5%8C%96%E6%88%90%E5%88%86%E4%BB%8E-2m-%E5%88%B0-22m-%E8%A7%86%E9%A2%91-300m-%E5%88%B0-1b-%E5%8F%82%E6%95%B0"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 4.2 四个规模化成分：从 2M 到 22M 视频、300M 到 1B 参数</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-v-jepa-2-ac%E5%8A%A8%E4%BD%9C%E6%80%8E%E4%B9%88%E6%B3%A8%E5%85%A5%E5%86%BB%E7%BB%93%E7%9A%84%E4%B8%96%E7%95%8C"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 4.3 V-JEPA 2-AC：动作怎么注入&quot;冻结的世界&quot;</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#44-%E8%83%BD%E9%87%8F%E6%9C%80%E5%B0%8F%E5%8C%96%E8%A7%84%E5%88%92%E4%B8%96%E7%95%8C%E6%A8%A1%E5%9E%8B%E5%BD%93%E6%8E%A7%E5%88%B6%E5%99%A8%E7%94%A8"><span class="nav-number">1.4.4.</span> <span class="nav-text"> 4.4 能量最小化规划：世界模型当&quot;控制器&quot;用</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%96%B9%E6%B3%95%E7%BB%86%E8%8A%82%E5%85%AC%E5%BC%8F%E5%9D%87%E4%BB%8E%E5%8E%9F%E6%96%87%E9%87%8D%E5%86%99"><span class="nav-number">1.5.</span> <span class="nav-text"> 5. 方法细节（公式均从原文重写）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E9%A2%84%E8%AE%AD%E7%BB%83%E7%9B%AE%E6%A0%87%E6%8E%A9%E7%A0%81%E7%89%B9%E5%BE%81%E9%A2%84%E6%B5%8B-%E5%8F%8C%E9%87%8D%E9%98%B2%E5%9D%8D%E7%BC%A9"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 5.1 预训练目标：掩码特征预测 + 双重防坍缩</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E9%87%8D%E5%BB%BA%E5%83%8F%E7%B4%A0jepa-%E4%B8%8E%E7%94%9F%E6%88%90%E5%BC%8F%E8%B7%AF%E7%BA%BF%E7%9A%84%E6%9C%AC%E8%B4%A8%E5%88%86%E6%AD%A7"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 5.2 为什么不重建像素：JEPA 与生成式路线的本质分歧</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#53-v-jepa-2-ac-%E8%AE%AD%E7%BB%83%E6%8D%9F%E5%A4%B1%E5%8E%9F%E6%96%87%E5%BC%8F-2-4"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 5.3 V-JEPA 2-AC 训练损失（原文式 2-4）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#54-%E8%A7%84%E5%88%92%E7%AE%97%E6%B3%95%E5%8E%9F%E6%96%87%E5%BC%8F-5-%E5%9B%BE-7-%E9%99%84%E5%BD%95-b2"><span class="nav-number">1.5.4.</span> <span class="nav-text"> 5.4 规划算法（原文式 5 + 图 7 + 附录 B.2）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#55-%E6%8E%A9%E7%A0%81%E7%AD%96%E7%95%A5%E4%B8%8E%E6%9E%B6%E6%9E%84%E9%80%9F%E6%9F%A5%E8%A1%A8"><span class="nav-number">1.5.5.</span> <span class="nav-text"> 5.5 掩码策略与架构速查表</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%AE%9E%E9%AA%8C%E8%AF%81%E6%8D%AE%E5%A4%8D%E7%9B%98"><span class="nav-number">1.6.</span> <span class="nav-text"> 6. 实验证据复盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-%E7%90%86%E8%A7%A3%E8%AF%84%E6%B5%8B%E4%B8%89%E4%BB%B6%E5%A5%97%E4%B9%8B%E4%B8%80%E5%8A%A8%E4%BD%9C%E4%B8%8E%E7%89%A9%E4%BD%93%E5%88%86%E7%B1%BB%E5%8E%9F%E6%96%87%E8%A1%A8-4attentive-probe%E5%86%BB%E7%BB%93%E7%BC%96%E7%A0%81%E5%99%A8"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 6.1 理解评测三件套之一：动作与物体分类（原文表 4，attentive probe，冻结编码器）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-%E7%90%86%E8%A7%A3%E8%AF%84%E6%B5%8B%E4%B9%8B%E4%BA%8C%E9%A2%84%E6%B5%8Bek100-%E5%8A%A8%E4%BD%9C%E9%A2%84%E5%88%A4%E5%8E%9F%E6%96%87%E8%A1%A8-5recall5%E9%A2%84%E5%88%A4%E7%AA%97%E5%8F%A3-1-%E7%A7%92"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 6.2 理解评测之二：预测——EK100 动作预判（原文表 5，recall@5，预判窗口 1 秒）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#63-%E7%90%86%E8%A7%A3%E8%AF%84%E6%B5%8B%E4%B9%8B%E4%B8%89vidqa%E6%97%A0%E8%AF%AD%E8%A8%80%E7%9B%91%E7%9D%A3%E7%9A%84%E7%BC%96%E7%A0%81%E5%99%A8%E5%AF%B9%E9%BD%90-llm%E5%8E%9F%E6%96%87%E8%A1%A8-8-%E8%8A%82%E9%80%89885m-%E5%AF%B9%E9%BD%90%E6%A0%B7%E6%9C%ACllama-31-8b"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 6.3 理解评测之三：VidQA——无语言监督的编码器对齐 LLM（原文表 8 节选，88.5M 对齐样本，Llama 3.1 8B）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#64-%E8%A7%84%E5%88%92%E8%AF%84%E6%B5%8B%E9%9B%B6%E6%A0%B7%E6%9C%AC%E7%9C%9F%E6%9C%BA%E6%93%8D%E4%BD%9C%E5%8E%9F%E6%96%87%E8%A1%A8-2%E8%A1%A8-3%E4%B8%A4%E5%AE%9E%E9%AA%8C%E5%AE%A4-%E5%90%84-10-%E6%AC%A1%E8%AF%95%E9%AA%8C"><span class="nav-number">1.6.4.</span> <span class="nav-text"> 6.4 规划评测：零样本真机操作（原文表 2&#x2F;表 3，两实验室 × 各 10 次试验）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#65-%E9%99%84%E5%BD%95%E6%B6%88%E8%9E%8D%E8%A1%A5%E5%85%85curation-%E5%86%B7%E5%8D%B4%E4%B8%8E%E8%AF%84%E6%B5%8B%E6%97%B6%E9%95%BF%E7%9A%84%E6%94%B6%E7%9B%8A%E6%8B%86%E5%88%86"><span class="nav-number">1.6.5.</span> <span class="nav-text"> 6.5 附录消融补充：curation、冷却与评测时长的收益拆分</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E5%BC%80%E6%BA%90%E4%BB%93%E5%BA%93%E5%AF%BC%E8%AF%BB"><span class="nav-number">1.7.</span> <span class="nav-text"> 7. 开源仓库导读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E5%B1%80%E9%99%90%E4%B8%8E%E4%BA%89%E8%AE%AE"><span class="nav-number">1.8.</span> <span class="nav-text"> 8. 局限与争议</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%B3%BB%E5%88%97%E5%AF%B9%E7%85%A7v-jepa-2%E6%BD%9C%E7%A9%BA%E9%97%B4%E8%B7%AF%E7%BA%BF-vs-04-%E7%AF%87-cosmos%E5%83%8F%E7%B4%A0%E7%94%9F%E6%88%90%E8%B7%AF%E7%BA%BF"><span class="nav-number">1.8.1.</span> <span class="nav-text"> 系列对照：V-JEPA 2（潜空间路线） vs 04 篇 Cosmos（像素生成路线）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#9-%E4%B8%8E%E6%9C%AC%E7%9F%A5%E8%AF%86%E5%BA%93%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="nav-number">1.9.</span> <span class="nav-text"> 9. 与本知识库的衔接</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#10-%E9%9D%A2%E8%AF%95%E8%A7%86%E8%A7%92"><span class="nav-number">1.10.</span> <span class="nav-text"> 10. 面试视角</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-10-V-JEPA-2-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="V-JEPA-2 · 解读报告 | Yoleen的博客">
+      <meta itemprop="description" content=" 本篇是「论文解读」系列第 10 篇，方向：世界模型，与第 04 篇 NVIDIA Cosmos 同领域对照（JEPA 潜空间路线 vs 像素生成路线）。所有数字均与 arXiv 2506.09985 PDF 原文核对（48 页版，2025…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          V-JEPA-2 · 解读报告
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 19:30:00" itemprop="dateCreated datePublished" datetime="2026-09-09T19:30:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/" itemprop="url" rel="index"><span itemprop="name">论文解读</span></a>
+        </span>
+          ，
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/10-V-JEPA-2/" itemprop="url" rel="index"><span itemprop="name">10-V-JEPA-2</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>12k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>42 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 本篇是「论文解读」系列第 10 篇，方向：世界模型，与第 04 篇 NVIDIA Cosmos 同领域对照（JEPA 潜空间路线 vs 像素生成路线）。所有数字均与 arXiv 2506.09985 PDF 原文核对（48 页版，2025…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="10-v-jepa-2-深度解读不生成一帧像素也能理解-预测-规划的世界模型"><a class="markdownIt-Anchor" href="#10-v-jepa-2-深度解读不生成一帧像素也能理解-预测-规划的世界模型"></a> 10 · V-JEPA 2 深度解读：不生成一帧像素，也能&quot;理解、预测、规划&quot;的世界模型</h1>
+<blockquote>
+<p>本篇是「论文解读」系列第 10 篇，方向：<strong>世界模型</strong>，与第 04 篇 NVIDIA Cosmos 同领域对照（JEPA 潜空间路线 vs 像素生成路线）。所有数字均与 arXiv 2506.09985 PDF 原文核对（48 页版，2025-06-11 v1）；图片截取自原论文（版权归 Meta FAIR，仅作学习解读之用）；标注&quot;解读视角&quot;的内容为本文推断。</p>
+</blockquote>
+<h2 id="1-论文档案"><a class="markdownIt-Anchor" href="#1-论文档案"></a> 1. 论文档案</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标题</td>
+<td>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</td>
+</tr>
+<tr>
+<td>机构</td>
+<td>FAIR at Meta（核心作者 Mahmoud Assran、Adrien Bardes、Quentin Garrido、Franziska Meier、<strong>Yann LeCun</strong>、Michael Rabbat、Nicolas Ballas 等 35 人；合作单位 Mila – Quebec AI Institute / Polytechnique Montréal）</td>
+</tr>
+<tr>
+<td>发表处</td>
+<td>arXiv 预印本，2025-06-11 提交（技术报告，未投会议）</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2506.09985">2506.09985</a>（48 页含附录）</td>
+</tr>
+<tr>
+<td>开源仓库</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookresearch/vjepa2">facebookresearch/vjepa2</a>；许可证：<strong>代码与权重均为 MIT</strong>（仅 <code>randaugment.py</code>、<code>randerase.py</code>、<code>worker_init_fn.py</code> 三个数据工具文件为 Apache-2.0）</td>
+</tr>
+<tr>
+<td>权重可得性</td>
+<td>HuggingFace 合集 <code>facebook/v-jepa-2</code>（<code>vjepa2-vitl/vith/vitg-fpc64-256/384</code>）+ 官方 CDN（vitl/vith/vitg/vitg-384 的 PyTorch checkpoint）；<code>vjepa2-ac-vitg.pt</code>（动作条件版）开放；另有后论文的 V-JEPA 2.1 家族（80M~2B）。torch.hub 一行加载</td>
+</tr>
+<tr>
+<td>训练规模</td>
+<td>预训练 VM22M 数据集（2200 万视频样本 ≈ <strong>超过 100 万小时</strong>互联网视频 + 100 万张 ImageNet 图像）；ViT-g 64 帧/384 分辨率全分辨率直训约需 <strong>60 GPU-年</strong>（A100），渐进分辨率策略省 <strong>8.4×</strong>；总算力未披露（对比 Cosmos 的 10,000 H100 × 3 个月）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-速览"><a class="markdownIt-Anchor" href="#2-速览"></a> 2. 速览</h2>
+<p><strong>一句话 TL;DR</strong>：V-JEPA 2 把 LeCun 的 JEPA（联合嵌入预测架构）第一次推到互联网规模——<strong>在学到的表示空间里做掩码预测、不重建任何像素</strong>——用 100 万小时无标注视频练出一个 1B 视觉编码器，再冻结它、只用 <strong>62 小时</strong>无标注机器人视频后训练出一个动作条件预测器 V-JEPA 2-AC，靠&quot;潜空间能量最小化 + MPC&quot;让 Franka 机械臂<strong>零样本</strong>完成抓取与 pick-and-place；理解、预测、规划三件事在同一套表示里闭环。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>问题</td>
+<td>世界模型的训练数据本来该是&quot;状态-动作&quot;交错序列，但真实交互数据采集昂贵危险、规模上不去；而互联网视频只有&quot;状态序列&quot;没有动作标签——能否主要靠<strong>观察</strong>学到既懂世界又能支撑规划的世界模型？</td>
+</tr>
+<tr>
+<td>创新</td>
+<td>① 掩码潜空间预测目标规模化：ViT-g 1B / 100 万小时视频 / 渐进分辨率（16→64 帧、256→384，省 8.4× GPU 时）；② 动作条件化只加一个 300M block-causal 预测器、冻结大编码器，62 小时 Droid 数据完成&quot;观察→交互&quot;的迁移；③ 规划不靠策略网络，靠<strong>能量最小化</strong>：在潜空间里搜索使&quot;想象的未来状态表示&quot;最接近&quot;目标图表示&quot;的动作序列（CEM 优化 + receding horizon）</td>
+</tr>
+<tr>
+<td>证据</td>
+<td>SSv2 77.3 top-1（attentive probe，超 InternVideo2-1B 的 69.7）；EK100 动作预判 39.7 recall@5（超 PlausiVL +12.1 点 = 相对提升 44%）；8B 级 VidQA 五项 SOTA（PerceptionTest 84.0、MVP 44.5）；零样本 pick-and-place 成功率 65~80%（两实验室 × 10 次试验），同任务用微调后的 Cosmos 世界模型做 MPC 只有 0%（且每步规划 4 分钟 vs V-JEPA 2-AC 的 16 秒）</td>
+</tr>
+</tbody>
+</table>
+<p><img src="assets/fig1-overview-three-capabilities.png" alt="图1：V-JEPA 2 总览——1M 小时视频 + 1M 图像预训练出的编码器，三条出路：对齐 LLM 做问答、attentive probe 做理解与预判、加 62 小时机器人数据后训练成 V-JEPA 2-AC 做规划" /></p>
+<h2 id="3-背景与动机"><a class="markdownIt-Anchor" href="#3-背景与动机"></a> 3. 背景与动机</h2>
+<p><strong>世界模型的两难</strong>。认知科学视角（Craik 1967、Friston 2010）：人和动物通过观察建立世界的内部模型，用于预测与规划。但 AI 要复刻它，立刻撞上数据问题——以往的世界模型（Ha &amp; Schmidhuber 2018、Dreamer 系、TD-MPC 系）从<strong>交互数据</strong>（状态-动作序列 + 奖励）学，规模受限于真实交互的采集成本；近年转向&quot;互联网视频 + 动作条件视频生成&quot;（Genie、Cosmos、UniPi 等），但论文指出：这条线&quot;强调预测保真度与画面质量，而不是规划能力&quot;——因为用视频生成做规划，每想象一步都要跑一遍生成模型，算力上不划算，所以没人真用它去控机器人。</p>
+<p><strong>JEPA 的第三条路</strong>。LeCun 2022 的Position Paper《A Path Towards Autonomous Machine Intelligence》提出 JEPA：在<strong>学到的表示空间</strong>里做预测，而不是在像素空间。V-JEPA（Bardes et al. 2024）验证了小规模（ViT-L，200 万视频，16 帧短片），I-JEPA（Assran et al. 2023）验证了图像。这篇论文要回答的问题是：**JEPA 路线能不能 scale？scale 之后的表示能不能承载动作条件化与真实机器人规划？**三个继承点：① 掩码特征预测目标沿用 V-JEPA；② 数据 curation 管线改编自 DINOv2 的聚类检索（Oquab et al. 2023）；③ 后训练思路对应 Cosmos 式&quot;预训练 + 后训练&quot;的阶段化范式——但把&quot;后训练改生成&quot;换成了&quot;后训练改预测&quot;。</p>
+<p><strong>论文的一句话立场</strong>（引言原文意译）：生成式目标被迫预测场景中<strong>不可预测的细节</strong>（每片草叶、每片树叶的精确位置），而 JEPA 把容量花在<strong>可预测的抽象语义</strong>上（运动物体的轨迹、动作的后果）——这正是它敢用 1B 参数、100 万小时数据却完全不重建像素的理由。</p>
+<h2 id="4-核心创新拆解"><a class="markdownIt-Anchor" href="#4-核心创新拆解"></a> 4. 核心创新拆解</h2>
+<h3 id="41-掩码潜空间预测把重建换成预测特征jepa-路线的地基"><a class="markdownIt-Anchor" href="#41-掩码潜空间预测把重建换成预测特征jepa-路线的地基"></a> 4.1 掩码潜空间预测：把&quot;重建&quot;换成&quot;预测特征&quot;（JEPA 路线的地基）</h3>
+<ul>
+<li><strong>是什么</strong>：把视频切成 2×16×16 的 tubelet token 序列，随机丢掉一部分（multiblock 掩码），编码器只看<strong>没被丢</strong>的部分；预测器拿着编码器输出 + 可学习的掩码 token（标记被丢位置），去预测<strong>被丢部分的表示</strong>；损失是被丢位置上&quot;预测的表示&quot;与&quot;目标表示&quot;的 L1 距离——目标表示由编码器的 EMA（指数滑动平均）副本算出，并对它施加 stop-gradient。</li>
+<li><strong>为什么之前不行</strong>：视频自监督的主流是像素重建（VideoMAE 系：掩码 90% 的 token 再重建像素）或对比学习（时间对称性手工设计）。像素重建把模型容量压在&quot;每根草叶&quot;的不可预测细节上——论文引言的原话；对比学习则依赖人工增强与负样本设计，且学到的是&quot;不变性&quot;而不是&quot;动态&quot;。V-JEPA 本身已验证该目标可行，但停在 ViT-L / 200 万视频 / 16 帧，&quot;JEPA 能不能吃下互联网规模&quot;是开放问题。</li>
+<li><strong>怎么做到</strong>：见 4.2 的四个规模化成分。目标函数本身几乎没变（式 1，见 §5.1），改动是工程性的：绝对 sincos 位置编码换成 <strong>3D-RoPE</strong>（特征维按时间/高/宽三段分别做 1D 旋转）——作者发现这对最大模型的训练稳定性关键；固定 EMA 系数（0.99925）与固定 weight decay（0.04），简化掉 V-JEPA 的 ramp-up 调度。</li>
+<li><strong>代价与权衡</strong>：表示空间<strong>不可直接看</strong>——想知道模型&quot;想象&quot;了什么，得另训一个 ViT-L 像素解码器（附录 B.3，仅作可视化工具）；信号全是 L1 回归，没有分布信息（对比生成模型的采样能力）；掩码策略里 Temporal Mask Scale 固定 [1.0, 1.0]（附录表 9），即掩码基本只在空间维随机、时间维贯穿整段——&quot;预测未来的帧&quot;这件事在预训练阶段并没有被显式逼出来，预测能力要到 AC 阶段才接上。</li>
+</ul>
+<p><img src="assets/fig2-masked-latent-prediction-and-ac-arch.png" alt="图2：多阶段训练目标——左：V-JEPA 2 掩码潜空间预测（编码器看未掩码帧，预测器补被掩码帧的表示，EMA 编码器出目标 + stop-grad）；右：V-JEPA 2-AC 冻结编码器，动作与位姿 token 和特征交错喂给 block-causal 预测器，预测未来帧表示" /></p>
+<h3 id="42-四个规模化成分从-2m-到-22m-视频-300m-到-1b-参数"><a class="markdownIt-Anchor" href="#42-四个规模化成分从-2m-到-22m-视频-300m-到-1b-参数"></a> 4.2 四个规模化成分：从 2M 到 22M 视频、300M 到 1B 参数</h3>
+<ul>
+<li><strong>是什么</strong>：图 3 的链式消融（ViT-L/16 基线，6 个分类任务平均）：数据 2M→22M 视频 <strong>+1.0</strong> 点；模型 300M→1B <strong>+1.5</strong> 点（图 5 冷却后测得 +1.7）；训练 90K→252K 迭代 <strong>+0.8</strong> 点；训练/评测分辨率与时长提升（256→384、16→64 帧）累计到 <strong>88.2</strong>，共 +4.0 点。</li>
+<li><strong>为什么之前不行</strong>：视频 SSL 的规模化.recipe 不成熟——视频 token 数是图像的几十倍，ViT-g 在 64 帧 × 384² 分辨率直训约 60 GPU-年，没人付得起；且长视频 clip 的高分辨率训练在旧调度（半余弦）下超参难调。</li>
+<li><strong>怎么做到</strong>：① <strong>数据</strong>：VM22M = SSv2 168K + Kinetics 733K + HowTo100M 1.1M + YT-Temporal-1B 19M（检索式 curation，见下）+ ImageNet 1M（图像复制 16 帧当&quot;静止视频&quot;实现图文联合训练），采样权重 0.056/0.188/0.318/0.188/0.25；YT1B（140 万小时原始池）curation 管线：PySceneDetect 切场景（≥4 秒，3.16 亿段）→ DINOv2 ViT-L 嵌入 → 150 万聚类 → 只保留被目标分布（K710/SSv2/COIN/EpicKitchen，检索权重 0.7/0.125/0.125/0.05）命中的 21 万簇（1.15 亿段），<strong>curation 本身 +1.4 点</strong>；② <strong>模型</strong>：ViT-L/H/g 三档（表 12：g 档宽 1408 / 深 40 / 22 头），预测器统一用 ViT-s（22M，各档共享）；③ <strong>调度</strong>：warmup-constant-decay——恒定学习率阶段可长跑 228K 迭代，冷却阶段从任意检查点出发（一次长跑多次收割）；④ <strong>渐进分辨率</strong>：16 帧 256² 训完主阶段，最后 12K 迭代冷却期才升到 64 帧/384²——省 8.4× GPU 时间。</li>
+<li><strong>代价与权衡</strong>：64 帧以上（128/256 帧）在理解任务上<strong>没有</strong>进一步收益（§2.4）——&quot;看更长的视频&quot;这个 JEPA 卖点在本轮实验里只兑现到 16 秒；curation 权重偏 Kinetics（0.7），K400 类表现受益、分布变窄的风险论文未系统讨论（附录 A.4.1 里 ViT-L 上混合 curation 数据反而在 SSv2 掉 0.5 点，直到 ViT-g 才全面占优——数据配方与模型规模存在交互）。</li>
+</ul>
+<p><strong>VM22M 数据构成</strong>（原文表 1 全量复述；图像在训练中被复制成 16 帧&quot;静止视频&quot;实现图文联合训练）：</p>
+<table>
+<thead>
+<tr>
+<th>数据源</th>
+<th>样本数</th>
+<th>类型</th>
+<th>总时长</th>
+<th>Curation</th>
+<th>采样权重</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Something-Something v2</td>
+<td>168K</td>
+<td>EgoVideo</td>
+<td>168 h</td>
+<td>否</td>
+<td>0.056</td>
+</tr>
+<tr>
+<td>Kinetics（400/600/700）</td>
+<td>733K</td>
+<td>ExoVideo</td>
+<td>614 h</td>
+<td>否</td>
+<td>0.188</td>
+</tr>
+<tr>
+<td>HowTo100M</td>
+<td>1.1M</td>
+<td>ExoVideo</td>
+<td>134K h</td>
+<td>否</td>
+<td>0.318</td>
+</tr>
+<tr>
+<td>YT-Temporal-1B（检索 curation 后）</td>
+<td>19M</td>
+<td>ExoVideo</td>
+<td>1.6M h</td>
+<td>是</td>
+<td>0.188</td>
+</tr>
+<tr>
+<td>ImageNet</td>
+<td>1M</td>
+<td>Images</td>
+<td>n/a</td>
+<td>否</td>
+<td>0.250</td>
+</tr>
+</tbody>
+</table>
+<p>注意两点：① 表 1 中 YT1B 的 1.6M 小时是 curation 池的统计口径，摘要的&quot;超过 100 万小时&quot;是保守表述（两者不矛盾，论文未给出 VM22M 精确去重后的总时长）；② HowTo100M 占 0.318 权重但只有 13.4 万小时——&quot;教程类视频&quot;对 COIN 类任务的帮助是这份配方的隐含假设。</p>
+<p><img src="assets/fig3-scaling-ingredients.png" alt="图3：四个规模化成分的链式消融——数据 +1.0、模型 +1.5、训练时长 +0.8、分辨率/时长 → 88.2（累计 +4.0）" /></p>
+<p><img src="assets/fig5-progressive-resolution-gpu-time.png" alt="图5：模型缩放与渐进分辨率——左：300M→1B 平均 +1.7（冷却后）；中：64 帧 384² 直训 vs 渐进分辨率（省 8.4×）；右：冷却期把 clip 从 16 帧加到 64 帧，即使评测仍用 16 帧也 +0.7" /></p>
+<h3 id="43-v-jepa-2-ac动作怎么注入冻结的世界"><a class="markdownIt-Anchor" href="#43-v-jepa-2-ac动作怎么注入冻结的世界"></a> 4.3 V-JEPA 2-AC：动作怎么注入&quot;冻结的世界&quot;</h3>
+<ul>
+<li><strong>是什么</strong>：冻结 V-JEPA 2 ViT-g 编码器，逐帧编码成 16×16×1408 的特征图；新训一个 <strong>~300M</strong> 的 block-causal Transformer 预测器（24 层/16 头/1024 维），输入按时间交错排列的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><msub><mi>a</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>s</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>k</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(a_k, s_k, z_k)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>（动作、本体感受状态、特征图，各自经独立可学习仿射变换投到 1024 维），自回归地预测<strong>下一帧的特征表示</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>z</mi><mo>^</mo></mover><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">\hat{z}_{k+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.902771em;vertical-align:-0.208331em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.19444em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span></span></span></span>。动作是相邻帧末端执行器（EE）状态的差分：7 维实向量（3 位置 + 3 欧拉角 + 1 夹爪）。block-causal 注意力 = 每个时间步的 patch 可看见<strong>本步及之前</strong>所有步的动作、位姿与 patch。</li>
+<li><strong>为什么之前不行</strong>：从零训练动作条件世界模型要海量交互数据（Droid 全集也才 76K 轨迹）；而&quot;视频生成 + 动作条件&quot;路线（UniPi、Genie、Cosmos-ActionCond）每步规划要跑生成模型，算力与实时性都不允许闭环控制。JEPA 的机会：<strong>编码器里已经装了 100 万小时的世界先验</strong>，动作条件化只需要学&quot;动作 → 表示空间里怎么动&quot;这一个映射——数据需求可以从&quot;百万小时&quot;降到&quot;几十小时&quot;。</li>
+<li><strong>怎么做到</strong>：62 小时 Droid 原始视频（弃掉 &lt;4 秒的片段后不足 62 小时；23K 条轨迹，<strong>含成功与失败</strong>，无任何奖励/任务/成功标注）+ 两个损失：teacher-forcing（真实历史 → 预测下一帧表示）+ 两步 rollout（把自己上一帧的预测当输入再预测一步，只回传一步梯度），见式 2-4。只用 Droid 左侧外视角相机（左右同训但不加相机位置条件会掉点，附录 B.1）。batch 256、4 秒 clip、4fps、256²、AdamW 峰值 LR 4.25e-4。</li>
+<li><strong>代价与权衡</strong>：动作坐标系<strong>隐式</strong>地从单目 RGB 里推断——相机摆位不同，模型推断的动作轴会转（附录 B.4：旋转误差随相机角度近似线性增长；作者手动试出可用机位后全程固定）；只覆盖桌面操作 + EE 命令这一种具身形态，换机器人本体/控制器要重新后训练；62 小时数据里没有任何语言指令——&quot;听人话干活&quot;要等 VQA 对齐那套东西接上（论文列为 future work）。</li>
+</ul>
+<p><img src="assets/fig6-ac-teacher-forcing-rollout.png" alt="图6：V-JEPA 2-AC 的两个训练损失——左：teacher-forcing（真实特征序列入、逐帧预测下一帧）；右：rollout（预测结果回喂再预测，抑制误差累积）；均对冻结编码器的特征做 L1 回归" /></p>
+<h3 id="44-能量最小化规划世界模型当控制器用"><a class="markdownIt-Anchor" href="#44-能量最小化规划世界模型当控制器用"></a> 4.4 能量最小化规划：世界模型当&quot;控制器&quot;用</h3>
+<ul>
+<li><strong>是什么</strong>：不给策略网络，规划即推理——给定当前帧 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">x_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.58056em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 与目标图 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>g</mi></msub></mrow><annotation encoding="application/x-tex">x_g</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span>（各自编码成 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>g</mi></msub></mrow><annotation encoding="application/x-tex">z_k, z_g</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span>），在每个控制步求解 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>arg</mi><mo>⁡</mo><msub><mo><mi>min</mi><mo>⁡</mo></mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub></msub><mi mathvariant="script">E</mi><mo stretchy="false">(</mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub><mo separator="true">;</mo><msub><mi>z</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>s</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>g</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\arg\min_{\hat{a}_{1:T}} \mathcal{E}(\hat{a}_{1:T}; z_k, s_k, z_g)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.036108em;vertical-align:-0.286108em;"></span><span class="mop">ar<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop"><span class="mop">min</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight"><span class="mord mathnormal mtight">a</span></span></span><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord mtight">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3567071428571427em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.14329285714285717em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.250305em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathcal" style="margin-right:0.08944em;">E</span></span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>（式 5，能量 = 想象的 T 步后状态表示与目标表示的 L1 距离），用 **CEM（交叉熵方法）**做无梯度优化：各时间步的动作坐标从高斯（初始 μ=0, σ=1）采样 → 按 top-k 轨迹的统计量更新 μ/σ → 迭代数轮 → 返回均值轨迹；<strong>只执行第一个动作</strong>，观测新状态后重规划（receding horizon / MPC）。实际部署：800 采样 × 10 轮精化 × 规划视野 1，动作限制在半径 0.075 的 L1 球内（单步位移 ≤~13cm，超出分布），单张 RTX 4090 上 <strong>16 秒/动作</strong>。</li>
+<li><strong>为什么之前不行</strong>：像素生成世界模型做同样的 MPC，每步要在像素空间 rollout 再编码比较——论文实测 Cosmos（7B 潜扩散）80 采样 × 10 轮要 <strong>4 分钟/动作</strong>，一条 pick-and-place 轨迹跑下来超过 1 小时；而潜空间模型的&quot;想象&quot;是一次前向，采样空间又是低维动作序列，CEM 才跑得动。</li>
+<li><strong>怎么做到</strong>：多目标任务拆成子目标序列——pick-and-place 给三张图（抓住物体 / 物体接近目标位 / 放好），按 4/10/4 步自动切换优化目标；能量地形（图 9）验证了可规划性：单目标 reaching 任务里能量最小值出现在真值动作附近，且曲面光滑、局部凸。</li>
+<li><strong>代价与权衡</strong>：CEM 是采样式零阶优化，每步 16 秒仍远慢于前馈策略（VLA 一前向出一个动作）；规划视野实际只用 1（任务偏贪心，长视野误差累积 + 搜索空间指数膨胀，§4.3 自认）；目标只能给<strong>图片</strong>，语言目标未接。</li>
+</ul>
+<p><img src="assets/fig7-planning-energy-minimization-mpc.png" alt="图7：规划即能量最小化——当前观测与目标图分别编码，CEM 采样动作序列喂给世界模型想象未来表示，取与目标表示 L1 最小的动作执行第一步后重规划" /></p>
+<p><img src="assets/fig9-energy-landscape.png" alt="图9：V-JEPA 2-AC 的能量地形——对 Δx/Δy 单步动作扫描能量值，最小值出现在真值动作 (0,-0.1) 附近约 (0,-0.05) 处，曲面光滑且局部凸，利于 CEM 搜索" /></p>
+<h2 id="5-方法细节公式均从原文重写"><a class="markdownIt-Anchor" href="#5-方法细节公式均从原文重写"></a> 5. 方法细节（公式均从原文重写）</h2>
+<h3 id="51-预训练目标掩码特征预测-双重防坍缩"><a class="markdownIt-Anchor" href="#51-预训练目标掩码特征预测-双重防坍缩"></a> 5.1 预训练目标：掩码特征预测 + 双重防坍缩</h3>
+<p>原文式 (1)。编码器 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mi>θ</mi></msub></mrow><annotation encoding="application/x-tex">E_\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 看未掩码视图 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.43056em;vertical-align:0em;"></span><span class="mord mathnormal">x</span></span></span></span>，预测器 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>ϕ</mi></msub></mrow><annotation encoding="application/x-tex">P_\phi</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 拿编码输出与可学习掩码 token <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">Δ</mi><mi>y</mi></msub></mrow><annotation encoding="application/x-tex">\Delta_y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord">Δ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span>（标记被丢 patch 的位置），回归 EMA 目标编码器 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mover accent="true"><mi>θ</mi><mo>ˉ</mo></mover></msub></mrow><annotation encoding="application/x-tex">E_{\bar\theta}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9203839999999999em;vertical-align:-0.23705399999999988em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.4629460000000005em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8312199999999998em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span><span style="top:-2.9634400000000003em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord mtight">ˉ</span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.23705399999999988em;"><span></span></span></span></span></span></span></span></span></span> 对完整视频 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span> 的表示，L1 损失只施加在被掩码位置的预测上：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mo><mi mathvariant="normal">minimize</mi><mo>⁡</mo></mo><mrow><mi>θ</mi><mo separator="true">,</mo><mi>ϕ</mi><mo separator="true">,</mo><msub><mi mathvariant="normal">Δ</mi><mi>y</mi></msub></mrow></msub><mtext>  </mtext><mo fence="false">∥</mo><mtext> </mtext><msub><mi>P</mi><mi>ϕ</mi></msub><mo stretchy="false">(</mo><msub><mi mathvariant="normal">Δ</mi><mi>y</mi></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>E</mi><mi>θ</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo><mtext>  </mtext><mo>−</mo><mtext>  </mtext><mi mathvariant="normal">sg</mi><mo>⁡</mo><mo fence="false">(</mo><msub><mi>E</mi><mover accent="true"><mi>θ</mi><mo>ˉ</mo></mover></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo><mo fence="false">)</mo><mtext> </mtext><msub><mo fence="false">∥</mo><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\operatorname{minimize}_{\theta,\phi,\Delta_y}\ \ \big\|\, P_\phi(\Delta_y,\, E_\theta(x)) \;-\; \operatorname{sg}\big(E_{\bar\theta}(y)\big) \,\big\|_1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.21799em;vertical-align:-0.35000999999999993em;"></span><span class="mop"><span class="mop"><span class="mord mathrm">m</span><span class="mord mathrm">i</span><span class="mord mathrm">n</span><span class="mord mathrm">i</span><span class="mord mathrm">m</span><span class="mord mathrm">i</span><span class="mord mathrm">z</span><span class="mord mathrm">e</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">ϕ</span><span class="mpunct mtight">,</span><span class="mord mtight"><span class="mord mtight">Δ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.16454285714285716em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2818857142857143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.34731999999999996em;"><span></span></span></span></span></span></span><span class="mspace"> </span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord">Δ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">y</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.26769em;vertical-align:-0.3997099999999999em;"></span><span class="mop"><span class="mord mathrm">s</span><span class="mord mathrm" style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.4629460000000005em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8312199999999998em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span><span style="top:-2.9634400000000003em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord mtight">ˉ</span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.23705399999999988em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.051398000000000055em;"><span style="top:-2.3002900000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3997099999999999em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>两个防坍缩机制（与 PDF 核对）：<strong>stop-gradient</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">sg</mi><mo>⁡</mo><mo stretchy="false">(</mo><mo>⋅</mo><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{sg}(\cdot)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">s</span><span class="mord mathrm" style="margin-right:0.01389em;">g</span></span><span class="mopen">(</span><span class="mord">⋅</span><span class="mclose">)</span></span></span></span> 切断目标侧梯度（梯度只走在线编码器-预测器路径），<strong>EMA</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>θ</mi><mo>ˉ</mo></mover></mrow><annotation encoding="application/x-tex">\bar\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8312199999999998em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8312199999999998em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">θ</span></span><span style="top:-3.26344em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord">ˉ</span></span></span></span></span></span></span></span></span></span>（系数 0.99925，附录表 9）让目标缓慢移动。与对比学习对照：这里<strong>不需要负样本、不需要VICReg式的方差-协方差正则</strong>——目标本身是非对称的两塔结构（在线塔学、目标塔缓），靠架构而非损失项防坍缩；与 BYOL/SimSiam 的区别在于预测的不是&quot;自己&quot;而是&quot;被掩码的另一部分视图&quot;，掩码提供了额外的预测性约束。解读视角：这条目标可以概括为&quot;<strong>L = ||f(x_context) − sg(g(y_masked))||</strong>“的 JEPA 家族通用形（本篇的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>=</mo><msub><mi>P</mi><mi>ϕ</mi></msub><mo>∘</mo><msub><mi>E</mi><mi>θ</mi></msub></mrow><annotation encoding="application/x-tex">f = P_\phi \circ E_\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8888799999999999em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">∘</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">θ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 是复合的&quot;编码-补全”）。</p>
+<h3 id="52-为什么不重建像素jepa-与生成式路线的本质分歧"><a class="markdownIt-Anchor" href="#52-为什么不重建像素jepa-与生成式路线的本质分歧"></a> 5.2 为什么不重建像素：JEPA 与生成式路线的本质分歧</h3>
+<p><strong>LeCun 论证的三层逻辑</strong>（论文引言 + LeCun 2022 Position Paper，解读视角整理）：</p>
+<ol>
+<li><strong>信息论层</strong>：视频的像素级细节大部分<strong>不可预测</strong>（草叶的精确位置、树叶的晃动、背景纹理），把它们压进损失函数，模型容量与梯度预算被花在建模&quot;噪声&quot;上；可预测的部分（物体身份、位置、运动轨迹、动作后果）只占像素空间的极小维度。</li>
+<li><strong>表示层</strong>：预测目标决定表示结构。重建像素 → encoder 必须保留全部像素级信息（Decoder 后置补偿，语义被稀释）；预测潜表示 → encoder 可以自由丢弃不可预测细节，把表示推向&quot;抽象、可预测&quot;的子空间。I-JEPA/V-JEPA 的探针实验反复显示：特征预测学到的表示在运动理解上远强于像素重建（本篇表 4：SSv2 75.3 vs VideoMAEv2 的 56.1，同为 1B 级）。</li>
+<li><strong>规划层</strong>：控制只需要&quot;状态的足够统计量&quot;，不需要&quot;世界的照片&quot;。MPC 要比较的是&quot;未来状态像不像目标状态&quot;——在抽象表示空间比 L1 一次前向就能完成；在像素空间则要生成整帧再比较（贵 15 倍，见 §6.4）。<strong>潜空间预测是规划的计算可行性前提</strong>，这是本篇相对 V-JEPA 最实质的增量论点。</li>
+</ol>
+<p><strong>与生成式路线（Cosmos/Sora）的本质分歧</strong>（对照 §8 系列对照表）：生成式路线赌&quot;像素预测的通用性&quot;（一个模型既能出视频又能当世界模型），JEPA 路线赌&quot;表示预测的充分性&quot;。分歧的实锤落在两处：① V-JEPA 2-AC 不能给你看一段视频（想象必须另接解码器，图 15 那样的模糊重建），Cosmos 的想象直接可看；② Cosmos 做 MPC 每步 4 分钟且抓取/放置成功率 0-20%，V-JEPA 2-AC 16 秒且 60-80%——<strong>规划这关，潜空间路线目前压倒性领先</strong>（详见 §6.4）。</p>
+<h3 id="53-v-jepa-2-ac-训练损失原文式-2-4"><a class="markdownIt-Anchor" href="#53-v-jepa-2-ac-训练损失原文式-2-4"></a> 5.3 V-JEPA 2-AC 训练损失（原文式 2-4）</h3>
+<p>teacher-forcing（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mn>15</mn></mrow><annotation encoding="application/x-tex">T=15</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">5</span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>k</mi></msub><mo>=</mo><mi>E</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mi>k</mi></msub><mo stretchy="false">)</mo><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mn>16</mn><mo>×</mo><mn>16</mn><mo>×</mo><mn>1408</mn></mrow></msup></mrow><annotation encoding="application/x-tex">z_k = E(x_k) \in \mathbb{R}^{16\times16\times1408}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.58056em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.8141079999999999em;vertical-align:0em;"></span><span class="mord"><span class="mord"><span class="mord mathbb">R</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141079999999999em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mord mtight">6</span><span class="mbin mtight">×</span><span class="mord mtight">1</span><span class="mord mtight">6</span><span class="mbin mtight">×</span><span class="mord mtight">1</span><span class="mord mtight">4</span><span class="mord mtight">0</span><span class="mord mtight">8</span></span></span></span></span></span></span></span></span></span></span></span>，特征图展平为 token）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="script">L</mi><mtext>teacher-forcing</mtext></msub><mo stretchy="false">(</mo><mi>ϕ</mi><mo stretchy="false">)</mo><mo>:</mo><mo>=</mo><mfrac><mn>1</mn><mi>T</mi></mfrac><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover><mi mathvariant="normal">∥</mi><msub><mover accent="true"><mi>z</mi><mo>^</mo></mover><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>z</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><msub><mi mathvariant="normal">∥</mi><mn>1</mn></msub><mo>=</mo><mfrac><mn>1</mn><mi>T</mi></mfrac><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover><mo fence="false">∥</mo><msub><mi>P</mi><mi>ϕ</mi></msub><mo fence="false">(</mo><mo stretchy="false">(</mo><msub><mi>a</mi><mi>i</mi></msub><mo separator="true">,</mo><msub><mi>s</mi><mi>i</mi></msub><mo separator="true">,</mo><mi>E</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false">)</mo><msub><mo stretchy="false">)</mo><mrow><mi>i</mi><mo>≤</mo><mi>k</mi></mrow></msub><mo fence="false">)</mo><mo>−</mo><mi>E</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="false">)</mo><msub><mo fence="false">∥</mo><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\mathcal{L}_{\text{teacher-forcing}}(\phi) := \frac{1}{T}\sum_{k=1}^{T} \|\hat{z}_{k+1} - z_{k+1}\|_1 = \frac{1}{T}\sum_{k=1}^{T} \Big\| P_\phi\big((a_i, s_i, E(x_i))_{i\le k}\big) - E(x_{k+1}) \Big\|_1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.036108em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord"><span class="mord mathcal">L</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">teacher-forcing</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">:</span></span><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:3.1304490000000005em;vertical-align:-1.302113em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.32144em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8283360000000002em;"><span style="top:-1.8478869999999998em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.0500049999999996em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.300005em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.302113em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord">∥</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.19444em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord">∥</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:3.1304490000000005em;vertical-align:-1.302113em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.32144em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8283360000000002em;"><span style="top:-1.8478869999999998em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.0500049999999996em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.300005em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.302113em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.173975em;"><span style="top:-1.955985em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.556985em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.572975em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-3.173975em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.6500149999999999em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">≤</span><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.24517899999999998em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.8736899999999999em;vertical-align:-0.6997149999999999em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">E</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord"><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.173975em;"><span style="top:-1.955985em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.556985em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.572975em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-3.173975em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.6500149999999999em;"><span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:-0.2486069999999999em;"><span style="top:-2.0002850000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.6997149999999999em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>rollout 损失（把自身预测回喂，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">T=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">2</span></span></span></span>，只回传一步递归梯度）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="script">L</mi><mtext>rollout</mtext></msub><mo stretchy="false">(</mo><mi>ϕ</mi><mo stretchy="false">)</mo><mo>:</mo><mo>=</mo><mo fence="false">∥</mo><msub><mi>P</mi><mi>ϕ</mi></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub><mo separator="true">,</mo><msub><mi>s</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>z</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>−</mo><msub><mi>z</mi><mrow><mi>T</mi><mo>+</mo><mn>1</mn></mrow></msub><msub><mo fence="false">∥</mo><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\mathcal{L}_{\text{rollout}}(\phi) := \big\| P_\phi(\hat{a}_{1:T}, s_1, z_1) - z_{T+1} \big\|_1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord"><span class="mord mathcal">L</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rollout</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">:</span></span><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.21799em;vertical-align:-0.35000999999999993em;"></span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">ϕ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.26769em;vertical-align:-0.3997099999999999em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.328331em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.051398000000000055em;"><span style="top:-2.3002900000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3997099999999999em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>总目标（对预测器权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi></mrow><annotation encoding="application/x-tex">\phi</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8888799999999999em;vertical-align:-0.19444em;"></span><span class="mord mathnormal">ϕ</span></span></span></span> 最小化，编码器 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.69444em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">θ</span></span></span></span> 全程冻结）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>L</mi><mo stretchy="false">(</mo><mi>ϕ</mi><mo stretchy="false">)</mo><mo>:</mo><mo>=</mo><msub><mi mathvariant="script">L</mi><mtext>teacher-forcing</mtext></msub><mo stretchy="false">(</mo><mi>ϕ</mi><mo stretchy="false">)</mo><mo>+</mo><msub><mi mathvariant="script">L</mi><mtext>rollout</mtext></msub><mo stretchy="false">(</mo><mi>ϕ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">L(\phi) := \mathcal{L}_{\text{teacher-forcing}}(\phi) + \mathcal{L}_{\text{rollout}}(\phi)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">L</span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">:</span></span><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.036108em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord"><span class="mord mathcal">L</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">teacher-forcing</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord"><span class="mord mathcal">L</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rollout</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mclose">)</span></span></span></span></span></p>
+<p>细节：注意目标表示 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">z_{k+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.638891em;vertical-align:-0.208331em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span></span></span></span> 出自<strong>冻结</strong>编码器，所以这里不需要 EMA/stop-grad 防坍缩（目标不动，坍缩无从发生）——防坍缩成本被转移到了预训练阶段，这是两阶段设计的隐藏收益（解读视角）。</p>
+<h3 id="54-规划算法原文式-5-图-7-附录-b2"><a class="markdownIt-Anchor" href="#54-规划算法原文式-5-图-7-附录-b2"></a> 5.4 规划算法（原文式 5 + 图 7 + 附录 B.2）</h3>
+<p>能量函数（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub></mrow><annotation encoding="application/x-tex">\hat{a}_{1:T}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.84444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 为候选动作序列，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>g</mi></msub></mrow><annotation encoding="application/x-tex">z_g</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 为目标图表示）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="script">E</mi><mo stretchy="false">(</mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub><mo separator="true">;</mo><mtext> </mtext><msub><mi>z</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>s</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>g</mi></msub><mo stretchy="false">)</mo><mo>:</mo><mo>=</mo><mo fence="false">∥</mo><mtext> </mtext><mi>P</mi><mo stretchy="false">(</mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub><mo separator="true">;</mo><mtext> </mtext><msub><mi>s</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>k</mi></msub><mo stretchy="false">)</mo><mo>−</mo><msub><mi>z</mi><mi>g</mi></msub><mtext> </mtext><msub><mo fence="false">∥</mo><mn>1</mn></msub><mo separator="true">,</mo><mspace width="2em"/><mo stretchy="false">(</mo><msubsup><mi>a</mi><mi>i</mi><mo>⋆</mo></msubsup><msub><mo stretchy="false">)</mo><mrow><mi>i</mi><mo>∈</mo><mo stretchy="false">[</mo><mi>T</mi><mo stretchy="false">]</mo></mrow></msub><mo>:</mo><mo>=</mo><mi>arg</mi><mo>⁡</mo><munder><mo><mi>min</mi><mo>⁡</mo></mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub></munder><mi mathvariant="script">E</mi><mo stretchy="false">(</mo><msub><mover accent="true"><mi>a</mi><mo>^</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>T</mi></mrow></msub><mo separator="true">;</mo><msub><mi>z</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>s</mi><mi>k</mi></msub><mo separator="true">,</mo><msub><mi>z</mi><mi>g</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{E}(\hat{a}_{1:T};\ z_k, s_k, z_g) := \big\|\, P(\hat{a}_{1:T};\, s_k, z_k) - z_g \,\big\|_1, \qquad (a_i^\star)_{i\in[T]} := \arg\min_{\hat{a}_{1:T}} \mathcal{E}(\hat{a}_{1:T}; z_k, s_k, z_g)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.036108em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathcal" style="margin-right:0.08944em;">E</span></span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">;</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">:</span></span><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.21799em;vertical-align:-0.35000999999999993em;"></span><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.26769em;vertical-align:-0.3997099999999999em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8679800000000001em;"><span style="top:-2.2559899999999997em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.26698em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span><span style="top:-2.86798em;"><span class="pstrut" style="height:2.606em;"></span><span class="delimsizinginner delim-size1"><span>∥</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35000999999999993em;"><span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.051398000000000055em;"><span style="top:-2.3002900000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3997099999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7386959999999999em;"><span style="top:-2.4530000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">⋆</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">∈</span><span class="mopen mtight">[</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="mclose mtight">]</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">:</span></span><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.6024129999999999em;vertical-align:-0.852413em;"></span><span class="mop">ar<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.66786em;"><span style="top:-2.3478920000000003em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight"><span class="mord mathnormal mtight">a</span></span></span><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord mtight">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3567071428571427em;margin-right:0.07142857142857144em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.14329285714285717em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">min</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.852413em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathcal" style="margin-right:0.08944em;">E</span></span><span class="mopen">(</span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.32833099999999993em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mrel mtight">:</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.04398em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>CEM-MPC 每控制步的伪代码（按原文图 7 说明与附录 B.2 参数整理）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"># 超参: 规划视野 T=1, 采样数 N=800, 精化轮数 R=10, top-k=10, 动作约束 ‖a‖₁ ≤ 0.075</span><br><span class="line">μ, σ ← 0, 1                      # 每个动作坐标的初始高斯</span><br><span class="line">repeat R 次:</span><br><span class="line">    A ← &#123; clip_L1ball( sample(N) from N(μ, σ) ) &#125;      # 采样 N 条候选动作序列</span><br><span class="line">    E_i ← ‖ P(A_i; s_k, z_k) − z_g ‖₁                  # 世界模型一次前向 = 一次&quot;想象&quot;</span><br><span class="line">    A_top ← top-k(A, 按 E 升序)                         # 精英集</span><br><span class="line">    μ, σ ← mean(A_top), std(A_top) + ε                  # 更新采样分布</span><br><span class="line">a* ← mean of final μ                                  # 返回均值轨迹</span><br><span class="line">execute a* 的第一个动作; 观测新帧; 重规划                  # receding horizon</span><br><span class="line"># pick-&amp;-place 的多子目标: 依次用 目标图1(抓住)/图2(接近)/图3(放好) 作为 z_g,</span><br><span class="line"># 分别优化 4 / 10 / 4 个控制步后自动切换 (附录 B.2)</span><br></pre></td></tr></table></figure>
+<h3 id="55-掩码策略与架构速查表"><a class="markdownIt-Anchor" href="#55-掩码策略与架构速查表"></a> 5.5 掩码策略与架构速查表</h3>
+<p>预训练掩码与优化超参（附录表 9 与表 12 核对）：tubelet 2×16×16、patch 16；<strong>空间掩码尺度 [0.15, 0.7]</strong>、<strong>时间掩码尺度 [1.0, 1.0]</strong>（掩码块贯穿整段 clip 的时间轴，只做空间随机）、掩码长宽比 [0.75, 1.5]；batch 3072（全局）、LR 峰值 5.25e-4 → 冷却期线性降至 1e-6、weight decay 0.04、EMA 0.99925（全程固定，简化掉前代的 ramp-up 调度）。</p>
+<table>
+<thead>
+<tr>
+<th>模型（编码器家族）</th>
+<th>参数</th>
+<th>宽度</th>
+<th>深度</th>
+<th>注意力头</th>
+<th>MLP 宽</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ViT-L</td>
+<td>300M</td>
+<td>1024</td>
+<td>24</td>
+<td>16</td>
+<td>4096</td>
+</tr>
+<tr>
+<td>ViT-H</td>
+<td>600M</td>
+<td>1280</td>
+<td>32</td>
+<td>16</td>
+<td>5120</td>
+</tr>
+<tr>
+<td>ViT-g</td>
+<td>1B</td>
+<td>1408</td>
+<td>40</td>
+<td>22</td>
+<td>6144</td>
+</tr>
+<tr>
+<td>预测器 ViT-s（各档共享）</td>
+<td>22M</td>
+<td>384</td>
+<td>12</td>
+<td>12</td>
+<td>1536</td>
+</tr>
+</tbody>
+</table>
+<p>输入嵌入为 2×16×16 strided conv；预测器输出经可学习仿射变换映射回编码器嵌入维再对齐目标。AC 阶段的 300M 预测器是另一套独立设计（24 层/16 头/1024 维/GELU，见 §4.3），不要与预训练用的 22M ViT-s 预测器混淆（解读视角：论文两处 “predictor” 重名，写作上略欠友好）。</p>
+<h2 id="6-实验证据复盘"><a class="markdownIt-Anchor" href="#6-实验证据复盘"></a> 6. 实验证据复盘</h2>
+<h3 id="61-理解评测三件套之一动作与物体分类原文表-4attentive-probe冻结编码器"><a class="markdownIt-Anchor" href="#61-理解评测三件套之一动作与物体分类原文表-4attentive-probe冻结编码器"></a> 6.1 理解评测三件套之一：动作与物体分类（原文表 4，attentive probe，冻结编码器）</h3>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>参数</th>
+<th>平均</th>
+<th>SSv2</th>
+<th>Diving-48</th>
+<th>Jester</th>
+<th>K400</th>
+<th>COIN</th>
+<th>IN1K</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VideoMAEv2（文献值）</td>
+<td>1B</td>
+<td>-</td>
+<td>56.1</td>
+<td>-</td>
+<td>-</td>
+<td>82.8</td>
+<td>-</td>
+<td>71.4</td>
+</tr>
+<tr>
+<td>InternVideo2-6B（文献值）</td>
+<td>6B</td>
+<td>-</td>
+<td>67.7</td>
+<td>-</td>
+<td>-</td>
+<td>88.8</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td>DINOv2（图像编码器，同协议）</td>
+<td>1.1B</td>
+<td>81.1</td>
+<td>50.7</td>
+<td>82.5</td>
+<td>93.4</td>
+<td>83.6</td>
+<td>90.7</td>
+<td>86.1</td>
+</tr>
+<tr>
+<td>PEcoreG（同协议）</td>
+<td>1.9B</td>
+<td>82.3</td>
+<td>55.4</td>
+<td>76.9</td>
+<td>90.0</td>
+<td>88.5</td>
+<td>95.3</td>
+<td>87.6*</td>
+</tr>
+<tr>
+<td>SigLIP2（同协议）</td>
+<td>1.2B</td>
+<td>81.1</td>
+<td>49.9</td>
+<td>75.3</td>
+<td>91.0</td>
+<td>87.3</td>
+<td>95.1</td>
+<td>88.0</td>
+</tr>
+<tr>
+<td>V-JEPA ViT-H（前代）</td>
+<td>600M</td>
+<td>85.2</td>
+<td>74.3</td>
+<td>87.9</td>
+<td>97.7</td>
+<td>84.5</td>
+<td>87.1</td>
+<td>80.0</td>
+</tr>
+<tr>
+<td>InternVideo2s2-1B（同协议）</td>
+<td>1B</td>
+<td>87.0</td>
+<td>69.7</td>
+<td>86.4</td>
+<td>97.0</td>
+<td>89.4</td>
+<td>93.8</td>
+<td>85.8</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-L</strong></td>
+<td>300M</td>
+<td>86.0</td>
+<td>73.7</td>
+<td>89.0</td>
+<td>97.6</td>
+<td>85.1</td>
+<td>86.8</td>
+<td>83.5</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-H</strong></td>
+<td>600M</td>
+<td>86.4</td>
+<td>74.0</td>
+<td>89.8</td>
+<td>97.7</td>
+<td>85.3</td>
+<td>87.9</td>
+<td>83.8</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-g</strong></td>
+<td>1B</td>
+<td>87.5</td>
+<td>75.3</td>
+<td>90.1</td>
+<td>97.7</td>
+<td>86.6</td>
+<td>90.7</td>
+<td>84.6</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-g384</strong></td>
+<td>1B</td>
+<td><strong>88.2</strong></td>
+<td><strong>77.3</strong></td>
+<td><strong>90.2</strong></td>
+<td><strong>97.8</strong></td>
+<td>87.3</td>
+<td>91.1</td>
+<td>85.1</td>
+</tr>
+</tbody>
+</table>
+<p>读法：① <strong>运动理解碾压</strong>——SSv2 77.3 比同协议最强对照（InternVideo2s2-1B 69.7）高 7.6 点、比 6B 的 InternVideo2 还高近 10 点，Diving-48 90.2 也是全场最高；② 外观类（K400/COIN/IN1K）只是&quot;有竞争力&quot;而非碾压——图文对比预训练的编码器（PEcoreG 95.3 COIN）仍占 COIN 之类任务上风；③ SSv2/Diving-48/Jester 三个运动任务与三个外观任务的分离模式，恰好支持&quot;掩码特征预测把容量花在动态上&quot;的路线论点。</p>
+<h3 id="62-理解评测之二预测ek100-动作预判原文表-5recall5预判窗口-1-秒"><a class="markdownIt-Anchor" href="#62-理解评测之二预测ek100-动作预判原文表-5recall5预判窗口-1-秒"></a> 6.2 理解评测之二：预测——EK100 动作预判（原文表 5，recall@5，预判窗口 1 秒）</h3>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>参数</th>
+<th>Verb</th>
+<th>Noun</th>
+<th><strong>Action</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>InAViT</td>
+<td>160M</td>
+<td>51.9</td>
+<td>52.0</td>
+<td>25.8</td>
+</tr>
+<tr>
+<td>Video-LLaMA</td>
+<td>7B</td>
+<td>52.9</td>
+<td>52.0</td>
+<td>26.0</td>
+</tr>
+<tr>
+<td>PlausiVL（前 SOTA）</td>
+<td>8B</td>
+<td>55.6</td>
+<td>54.2</td>
+<td>27.6</td>
+</tr>
+<tr>
+<td>V-JEPA 2 ViT-L</td>
+<td>300M</td>
+<td>57.8</td>
+<td>53.8</td>
+<td>32.7</td>
+</tr>
+<tr>
+<td>V-JEPA 2 ViT-H</td>
+<td>600M</td>
+<td>59.2</td>
+<td>54.6</td>
+<td>36.5</td>
+</tr>
+<tr>
+<td>V-JEPA 2 ViT-g</td>
+<td>1B</td>
+<td>61.2</td>
+<td>55.7</td>
+<td>38.0</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-g384</strong></td>
+<td>1B</td>
+<td><strong>63.6</strong></td>
+<td><strong>57.1</strong></td>
+<td><strong>39.7</strong></td>
+</tr>
+</tbody>
+</table>
+<p>读法：<strong>300M 的 V-JEPA 2 就超过 8B 的专用模型</strong>（32.7 vs 27.6）；1B + 384 分辨率达到 39.7，+12.1 点 = <strong>44% 相对提升</strong>——这是&quot;预测未来&quot;能力被量化得最狠的一张表。预判探针的做法值得记住：编码器吃上下文片段，预测器对&quot;1 秒后的那帧&quot;的掩码位置出表示，concat 后过三头分类器（verb/noun/action），focal loss。局限（论文自认）：预判窗口拉长精度下降（附录 D.2）；EK100 只覆盖厨房 + 封闭词表。</p>
+<h3 id="63-理解评测之三vidqa无语言监督的编码器对齐-llm原文表-8-节选885m-对齐样本llama-31-8b"><a class="markdownIt-Anchor" href="#63-理解评测之三vidqa无语言监督的编码器对齐-llm原文表-8-节选885m-对齐样本llama-31-8b"></a> 6.3 理解评测之三：VidQA——无语言监督的编码器对齐 LLM（原文表 8 节选，88.5M 对齐样本，Llama 3.1 8B）</h3>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>Enc/LLM</th>
+<th>平均</th>
+<th>PerceptionTest</th>
+<th>MVP</th>
+<th>TempCompass</th>
+<th>TemporalBench</th>
+<th>TOMATO</th>
+<th>TVBench</th>
+<th>MVBench</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>InternVL-2.5</td>
+<td>300M/7B</td>
+<td>52.1</td>
+<td>68.9</td>
+<td>39.9</td>
+<td>68.3</td>
+<td>24.3</td>
+<td>29.4</td>
+<td>61.6</td>
+<td>72.6</td>
+</tr>
+<tr>
+<td>Qwen2.5VL</td>
+<td>1B/7B</td>
+<td>49.7</td>
+<td>70.5</td>
+<td>36.7</td>
+<td>71.7</td>
+<td>24.5</td>
+<td>24.6</td>
+<td>50.5</td>
+<td>69.6</td>
+</tr>
+<tr>
+<td>PLM 8B（前 SOTA）</td>
+<td>1B/8B</td>
+<td>56.7</td>
+<td>82.7</td>
+<td>39.7</td>
+<td>72.7</td>
+<td>28.3</td>
+<td>33.2</td>
+<td><strong>63.5</strong></td>
+<td><strong>77.1</strong></td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2 ViT-g384</strong></td>
+<td>1B/8B</td>
+<td><strong>59.5</strong></td>
+<td><strong>84.0</strong></td>
+<td><strong>44.5</strong></td>
+<td><strong>76.9</strong></td>
+<td><strong>36.7</strong></td>
+<td><strong>40.3</strong></td>
+<td>60.6</td>
+<td>73.5</td>
+</tr>
+</tbody>
+</table>
+<p>读法：① 五项 SOTA（PerceptionTest +1.3、MVP +4.8、TempCompass +4.2、TemporalBench +8.4、TOMATO +7.1），且全部集中在<strong>时序/物理理解</strong>类基准；TVBench/MVBench 两项输给 PLM 8B——通识/外观偏置的基准不占优，赢输模式与 §6.1 一致；② 受控实验（表 6，18M 数据、冻结编码器、同 Qwen2-7B）里 V-JEPA 2 平均 52.3 &gt; PE 49.1 &gt; SigLIP2 48.1 &gt; DINOv2 45.7——<strong>“无语言监督的纯视频编码器做 MLLM 视觉塔反而更好”</strong>，直接反了&quot;视觉塔必须图文对齐&quot;的惯例（作者点名这是反 conventional wisdom 的证据）；③ 消融显示编码器 300M→1B 与分辨率 256→512 都单调涨（表 7）。</p>
+<h3 id="64-规划评测零样本真机操作原文表-2表-3两实验室-各-10-次试验"><a class="markdownIt-Anchor" href="#64-规划评测零样本真机操作原文表-2表-3两实验室-各-10-次试验"></a> 6.4 规划评测：零样本真机操作（原文表 2/表 3，两实验室 × 各 10 次试验）</h3>
+<p><strong>表 2：三任务七配置成功率（两实验室平均，与 Octo-base-1.5 对照——后者用整个 Droid 数据集做了 BC 微调 + 事后重标注，还吃了 1M+ 轨迹的 Open-X 预训练）</strong></p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>Reach</th>
+<th>抓取-杯</th>
+<th>抓取-盒</th>
+<th>持物移动-杯</th>
+<th>持物移动-盒</th>
+<th>放置-杯</th>
+<th>放置-盒</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Octo（BC 微调 Droid 全集）</td>
+<td>100%</td>
+<td>15%</td>
+<td>0%</td>
+<td>15%</td>
+<td>70%</td>
+<td>15%</td>
+<td>10%</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2-AC（仅 62h，零样本）</strong></td>
+<td><strong>100%</strong></td>
+<td><strong>65%</strong></td>
+<td><strong>25%</strong></td>
+<td><strong>75%</strong></td>
+<td><strong>75%</strong></td>
+<td><strong>80%</strong></td>
+<td><strong>65%</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>表 3：与世界模型基线 Cosmos 正面对决（Lab 2，同一 CEM-MPC 框架，单卡 RTX 4090）</strong></p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>采样数</th>
+<th>精化轮</th>
+<th>视野</th>
+<th>每步耗时</th>
+<th>Reach</th>
+<th>抓取-杯</th>
+<th>抓取-盒</th>
+<th>放置-杯</th>
+<th>放置-盒</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cosmos-7B（动作条件微调，潜扩散）</td>
+<td>80</td>
+<td>10</td>
+<td>1</td>
+<td><strong>4 分钟</strong></td>
+<td>80%</td>
+<td>0%</td>
+<td>20%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td><strong>V-JEPA 2-AC</strong></td>
+<td>800</td>
+<td>10</td>
+<td>1</td>
+<td><strong>16 秒</strong></td>
+<td><strong>100%</strong></td>
+<td><strong>60%</strong></td>
+<td>20%</td>
+<td><strong>80%</strong></td>
+<td><strong>50%</strong></td>
+</tr>
+</tbody>
+</table>
+<p>读法：① 表 2 的公平性要注意——Octo 吃了 Droid 全部数据还做了任务特定微调，V-JEPA 2-AC 只用 62 小时且在<strong>没见过的两个实验室</strong>零样本跑，对比其实是&quot;潜空间世界模型 + 规划&quot;对&quot;模仿学习策略&quot;的路线级对比；② 表 3 是本篇最具杀伤力也最具争议性的实验（详见 §8）：Cosmos 每步 4 分钟意味着 pick-and-place 一条轨迹超过 1 小时，且抓取/放置成功率接近 0——<strong>像素生成路线的规划能力首次被定量证伪</strong>（作者注明这是 Cosmos 模型第一次被用于机器人控制）；③ 定性证据：闭环 rollout 解码可视化（图 15）显示模型&quot;想象&quot;的机械臂运动贴合真值、背景与未交互物体保持不动，开/合夹爪的动作序列能正确改变&quot;杯子跟不跟着手走&quot;（图 15b）——直觉物理（物体恒存、重力）在潜空间里有涌现迹象。</p>
+<p><img src="assets/fig10-zero-shot-pick-place.png" alt="图10：零样本 pick-and-place 闭环执行——高亮帧为达成子目标并切换下一目标的时刻（抓住→接近→放置），两实验室、多种物体与杂乱环境，无需任何环境内采集数据" /></p>
+<p><img src="assets/fig15-world-model-rollout-decoded.png" alt="图15：世界模型 rollout 解码可视化——上：真值轨迹；中：V-JEPA 2 编码表示的解码；下：V-JEPA 2-AC 按真值动作序列自回归想象的解码（另训 ViT-L 像素解码器，仅为可解释性工具）" /></p>
+<p><img src="assets/fig15b-open-closed-gripper-physics.png" alt="图15b：直觉物理消融——同一动作序列分别驱动合爪（上）与开爪（下）：合爪时模型想象杯子跟着机械臂走，开爪时杯子保持在原位" /></p>
+<h3 id="65-附录消融补充curation-冷却与评测时长的收益拆分"><a class="markdownIt-Anchor" href="#65-附录消融补充curation-冷却与评测时长的收益拆分"></a> 6.5 附录消融补充：curation、冷却与评测时长的收益拆分</h3>
+<ul>
+<li><strong>数据 curation 的规模交互</strong>（附录表 13，abbreviated 90K 步配方）：ViT-L 上 Curated-YT1B 全面优于 Uncurated（SSv2 73.1 vs 70.9、K400 84.6 vs 82.9），但混入其他数据源后部分任务反而回落（SSv2 72.8 vs 73.3）；到 ViT-g 规模，VM22M 在全部四个任务上胜出（SSv2 75.6、K400 86.2）——**“脏数据在放大模型时惩罚更重”**是附录里最值得带走的一条。</li>
+<li><strong>训练不干净的代价随时间放大</strong>（附录图 12）：用/不用 curation 的模型在前 600 个&quot;epoch&quot;（每单位=300 步）几乎同速提升，之后 Uncurated 版本停止改善——curation 的收益是&quot;能不能继续学下去&quot;，不是早期速度。</li>
+<li><strong>冷却期（cooldown）是主要收益来源</strong>（附录表 14，ViT-g）：恒定 LR 阶段（无冷却）IN1K 83.8 / SSv2 75.1 / K400 85.8；256² 冷却后 84.6/75.3/86.6；384² 冷却后 85.1/76.5/87.3——冷却期换分辨率拿走约 +1.3 的 SSv2 增量。</li>
+<li><strong>评测时长本身是免费午餐</strong>（附录图 13）：64 帧预训练的模型，评测 clip 从 16 帧加长到 64 帧（单 clip 协议），平均 <strong>+9.7 点</strong>——理解任务对&quot;每段视频多看几秒&quot;的敏感度远超多数论文的消融展示；这也反衬预训练阶段只用到 64 帧的妥协。</li>
+</ul>
+<p><strong>哪些结论被后续工作验证/动摇</strong>（解读视角）：① “无语言监督视频编码器做 MLLM 视觉塔&quot;的结论与 Meta 后续 PerceptionLM 的开源生态互为支撑，PerceptionEncoder 的&quot;最佳嵌入不在网络输出层”（多层拼接）思路与本篇多层探针设计同源；② 62 小时后训练的极端数据效率成为&quot;世界模型先验 + 少量交互数据&quot;叙事的招牌案例，但<strong>没有第三方在论文协议下复现过表 2/表 3</strong>（两实验室细节、相机摆位敏感，附录 B.4 自己承认机位是&quot;手动试出来的&quot;）；③ LeCun 于 2025-11 宣布离开 Meta 创办世界模型公司（AMI Labs），JEPA 路线在 Meta 内部的延续性存疑（见 §8）。</p>
+<h2 id="7-开源仓库导读"><a class="markdownIt-Anchor" href="#7-开源仓库导读"></a> 7. 开源仓库导读</h2>
+<p><strong>仓库结构</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookresearch/vjepa2">facebookresearch/vjepa2</a>，2025-11 查证）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">vjepa2/</span><br><span class="line">├── app/          # 训练入口: vjepa(预训练)/vjepa_2_1/vjepa_droid(AC后训练), main.py, main_distributed.py</span><br><span class="line">├── configs/      # train / train_2_1 / eval / inference 四组 YAML</span><br><span class="line">├── evals/        # attentive-probe 评测: video_classification_frozen, image_classification_frozen,</span><br><span class="line">│                 #                          action_anticipation_frozen (EK100)</span><br><span class="line">├── src/          # datasets / models(ViT + predictor) / masks(multiblock 3D) / utils</span><br><span class="line">├── notebooks/    # demo + 能量地形可视化 (energy landscape)</span><br><span class="line">└── tests/</span><br></pre></td></tr></table></figure>
+<p><strong>最小跑通路径</strong>（torch.hub，权重自动下载）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> torch</span><br><span class="line"><span class="comment"># 预训练编码器全家桶</span></span><br><span class="line">vjepa2_vit_large = torch.hub.load(<span class="string">&#x27;facebookresearch/vjepa2&#x27;</span>, <span class="string">&#x27;vjepa2_vit_large&#x27;</span>)</span><br><span class="line"><span class="comment"># vjepa2_vit_huge / vjepa2_vit_giant / vjepa2_vit_giant_384 同理</span></span><br><span class="line"><span class="comment"># 视频预处理器（切帧/归一化/打 tubelet）</span></span><br><span class="line">processor = torch.hub.load(<span class="string">&#x27;facebookresearch/vjepa2&#x27;</span>, <span class="string">&#x27;vjepa2_preprocessor&#x27;</span>)</span><br><span class="line"><span class="comment"># 动作条件世界模型（编码器 + AC 预测器成对返回）</span></span><br><span class="line">vjepa2_encoder, vjepa2_ac_predictor = torch.hub.load(<span class="string">&#x27;facebookresearch/vjepa2&#x27;</span>, <span class="string">&#x27;vjepa2_ac_vit_giant&#x27;</span>)</span><br></pre></td></tr></table></figure>
+<p><strong>权重清单</strong>（官方 CDN + HuggingFace 合集 <code>facebook/v-jepa-2</code>）：V-JEPA 2 = ViT-L 300M / ViT-H 600M / ViT-g 1B（256 与 384 两种分辨率档，<code>fpc64</code> 表示预训练 64 帧）；V-JEPA 2-AC = <code>vjepa2-ac-vitg.pt</code>（ViT-g 编码器 + Droid 配置训练的 AC 预测器）；后论文发布的 V-JEPA 2.1 家族（ViT-B 80M / ViT-L 300M / ViT-g 1B / <strong>ViT-G 2B</strong>，统一 384 分辨率）也已上架。HF 侧支持 <code>AutoModel.from_pretrained</code> + <code>AutoVideoProcessor.from_pretrained</code>。</p>
+<p><strong>工程与许可要点</strong>：① 许可证宽松——<strong>MIT</strong>（仅三个数据增广工具文件 Apache-2.0），权重无附加条款，商用无障碍（与 Cosmos 的 NVIDIA Open Model License 形成对比）；② 训练/评测代码即论文配置：<code>app/vjepa_droid</code> 对应 §3 的 AC 后训练，<code>configs/train</code> 里的掩码参数（空间掩码 [0.15,0.7]）与附录表 9 一一对应，复现路径完整；③ 依赖 Python 3.12 + PyTorch + timm/einops，视频解码用 decord（不支持 macOS，需换 eva-decord/decord2）；④ 预训练数据 VM22M 不随仓库发布（各源为公开数据集，YT1B curation 管线在附录 A.2 有配方但未提供脚本），完整数据复现仍需自建。</p>
+<h2 id="8-局限与争议"><a class="markdownIt-Anchor" href="#8-局限与争议"></a> 8. 局限与争议</h2>
+<p><strong>论文自认的局限</strong>（§4.3 + §9 + 附录）：① <strong>相机摆位敏感</strong>——动作坐标系靠单目 RGB 隐式推断，旋转误差随相机角度近似线性增长（附录 B.4，平均绝对预测误差 ~1.6cm vs 真值步长 ~5cm），作者手动试机位、并提出&quot;随机动作 + 最小二乘自校准&quot;的补救但实验未采用；② <strong>长视野规划失效</strong>——自回归 rollout 误差累积 + 搜索空间指数膨胀，本篇所有任务都退化为贪心（视野=1），不喂子目标图就做不了 pick-and-place；③ <strong>目标只能是图片</strong>，语言目标待做；④ <strong>预判窗口仅 1 秒</strong>，拉长即退化（附录 D.2）；⑤ 模型只 scale 到 1B（作者称&quot;modest&quot;），64 帧以上无收益。</p>
+<p><strong>社区真实批评与争议</strong>（均已查证出处）：</p>
+<ol>
+<li><strong>&quot;潜空间预测 ≠ 生成能力&quot;的路线级质疑</strong>。JEPA 放弃像素生成，代价是模型<strong>无法输出可观看、可编辑的想象</strong>（本篇要靠另训 ViT-L 解码器才能把 rollout 模糊地画出来）。生成派的观点是：像素级生成本身是对世界一致性的强测试——骗不过判别器的世界模型谈不上懂物理；LeCun 的回击是其一贯立场：LMM/生成式路线&quot;注定失败&quot;（doomed to fail / dead end），行业的分水岭会出现在 2027 年前后。HN 上对 V-JEPA 2 的主流态度是把&quot;物理世界建模&quot;与&quot;符号推理&quot;（ARC 类任务）分开讨论——本篇证据只覆盖前者。</li>
+<li><strong>与 Cosmos 对照的公平性问题</strong>。表 3 是本篇传播最广的对比，但有三处可挑剔：Cosmos 是<strong>动作无关</strong>的通用世界模型微调而来（论文作者自己调参：降 LR、去 dropout、噪声系数 ×e²，属于&quot;尽力而为&quot;的一次适配）；规划超参对 Cosmos 更苛刻（80 vs 800 采样）；且 Cosmos 的设计目标是视频生成质量而非 MPC 延迟。公平的结论是&quot;<strong>潜空间表示做 MPC 在算力上可行、像素生成做 MPC 目前不可行</strong>&quot;，而非&quot;Cosmos 世界模型差&quot;——NVIDIA 后续的 Cosmos-Transfer/Reason 系列走向的是合成数据与物理常识问答赛道，没有跟进 MPC 路线。</li>
+<li><strong>62 小时数据：太少还是正好？</strong> 62h/23K 轨迹（含失败）是论文最大卖点，但存在隐藏前提：Droid 的轨迹全部来自<strong>同样的 Franka Panda + 双指夹爪 + EE 命令控制</strong>的本体分布，而 V-JEPA 2 预训练数据（YT1B 等）本身包含大量人类手部操作视频——“100 万小时先验 + 62 小时适配&quot;里的 62 小时到底补了什么（动作到像素的因果映射？还是只是本体运动学的对齐？）论文没有消融。此外它无法回答&quot;换一台全新构型的机器人需要多少数据”。</li>
+<li><strong>&quot;理解-预测-规划&quot;三能力的评测不对等</strong>。理解（SSv2/K400）与预测（EK100）是标准基准、可复现；规划（表 2/3）是自建协议（两实验室、10 次试验、自选机位、自定子目标切换时刻），样本量小且未开放实验环境细节，第三方复现门槛高。社区评测讨论（HN 44248165 等）多聚焦&quot;这算不算真正的 world model&quot;的定义之争：V-JEPA 2-AC 满足&quot;可交互、可干预、反事实预测&quot;，比条件视频生成更接近定义，但任务空间窄（桌面抓放）。</li>
+<li><strong>JEPA 系没有大语言能力</strong>。本篇的 VidQA 结果靠&quot;外挂 LLM 对齐&quot;拿到，JEPA 预训练目标本身不产出任何语言/推理能力；LeCun 宏大叙事（JEPA 分层 → 记忆 → 推理的 H-JEPA 蓝图）里，本篇只兑现了最底层的感知-预测层。批评者指出：从&quot;潜空间预测&quot;到&quot;因果推理、规划语言任务&quot;之间的整段楼梯（LeCun 2022 Position Paper 的 V/JEPA 栈）至今没有论文级证据。LeCun 2025-11 离开 Meta 创办 AMI Labs（估值目标 50 亿美元级，巴黎）后，这条路线能否在工业界持续获得算力投入成为开放问题。</li>
+<li><strong>数据与算力披露不完整</strong>。VM22M 各源的许可证构成未披露（YT1B 是 YouTube 派生数据，版权风险自担）；总算力、GPU 数量、训练时长均未报告（只有&quot;60 GPU-年&quot;的对照性换算）；与 Cosmos 的 10,000 H100 × 3 个月相比无法直接比拼&quot;每算力的能力&quot;。</li>
+</ol>
+<h3 id="系列对照v-jepa-2潜空间路线-vs-04-篇-cosmos像素生成路线"><a class="markdownIt-Anchor" href="#系列对照v-jepa-2潜空间路线-vs-04-篇-cosmos像素生成路线"></a> 系列对照：V-JEPA 2（潜空间路线） vs 04 篇 Cosmos（像素生成路线）</h3>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>V-JEPA 2（本篇，JEPA 潜空间）</th>
+<th>Cosmos（04 篇，像素生成）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>预训练目标</td>
+<td>掩码<strong>特征</strong>预测：L1 回归 EMA 编码器表示，零像素重建（式 1）</td>
+<td>视频 token <strong>重建</strong>：扩散去噪（EDM）+ 自回归 next-token 交叉熵，两条并行</td>
+</tr>
+<tr>
+<td>输出空间</td>
+<td>16×16×1408 特征图——<strong>不可直接观看</strong>，可视化需外接解码器</td>
+<td>RGB 视频——想象直接可看、可编辑、可当合成数据</td>
+</tr>
+<tr>
+<td>预训练数据</td>
+<td>VM22M：2200 万样本 ≈ <strong>&gt;100 万小时</strong>（YT1B 140 万小时池检索 curation）+ 1M ImageNet 图</td>
+<td>2000 万小时原始视频 → 1 亿段 2-60 秒片段（VILA 标注 + 语义去重）</td>
+</tr>
+<tr>
+<td>模型规模</td>
+<td>编码器最高 <strong>1B</strong>（ViT-g，1408×40 层）+ AC 预测器 300M；作者自认&quot;modest&quot;</td>
+<td>扩散 7B/14B + 自回归 4B/12B，全系最大 14B</td>
+</tr>
+<tr>
+<td>动作注入</td>
+<td><strong>冻结编码器</strong>，新训 300M block-causal 预测器，7 维 EE 增量 + 本体状态与特征交错（token 级拼接后进注意力）</td>
+<td>新增 action embedder MLP：5B 走 cross-attention、7B 加到时间步嵌入；动作 = 7 维 Δpose</td>
+</tr>
+<tr>
+<td>规划方式</td>
+<td><strong>潜空间能量最小化 + CEM/MPC</strong>：一次前向一次想象，16 秒/动作（RTX 4090 实测）</td>
+<td>论文未做规划实验（自列 future work）；本篇代其实测：4 分钟/动作，抓取/放置成功率 0-20%</td>
+</tr>
+<tr>
+<td>机器人数据</td>
+<td><strong>62 小时</strong> Droid（23K 轨迹，含失败，零标注）</td>
+<td>Bridge 数据集动作条件后训练（合成数据管线 Cosmos-1X 200 小时为人形样例）</td>
+</tr>
+<tr>
+<td>真机成绩</td>
+<td>零样本 pick-and-place 65-80%（两实验室）</td>
+<td>未报真机成功率（以 FVD/人类评测为主）</td>
+</tr>
+<tr>
+<td>算力</td>
+<td>未披露总量（渐进分辨率省 8.4×；60 GPU-年换算基准为 A100）</td>
+<td><strong>10,000 H100 × 3 个月</strong>（论文明示）</td>
+</tr>
+<tr>
+<td>许可证</td>
+<td><strong>MIT</strong>（代码+权重；3 个数据工具文件 Apache-2.0）</td>
+<td>代码 Apache-2.0；权重 NVIDIA Open Model License（商用需遵守使用政策）</td>
+</tr>
+<tr>
+<td>语言能力</td>
+<td>预训练零语言监督；后对齐 LLaVA 式 MLLM 达 8B 级五项 VidQA SOTA</td>
+<td>T5-XXL 文本 cross-attention 原生支持 Text2World</td>
+</tr>
+<tr>
+<td>路线软肋</td>
+<td>想象不可见、无生成/采样能力、语言与推理层缺失</td>
+<td>逐帧生成贵（MPC 不可行）、离散 token 画质债（需 7B 扩散解码器补救）、物理对齐未随规模改善</td>
+</tr>
+</tbody>
+</table>
+<h2 id="9-与本知识库的衔接"><a class="markdownIt-Anchor" href="#9-与本知识库的衔接"></a> 9. 与本知识库的衔接</h2>
+<table>
+<thead>
+<tr>
+<th>主题</th>
+<th>本库文件</th>
+<th>衔接点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VLA 与动作离散化</td>
+<td><code>/home/yyl/ObsidianLibraries/VLM &amp; VLA/Stage 10-VLA 与具身智能/教程/第1-2周-VLA架构与动作离散化.md</code></td>
+<td>VLA（policy 学习，前馈出动作 token）与 V-JEPA 2-AC（world model + MPC，推理时搜索）是具身智能两条控制范式；Droid 数据、7 维 EE 动作向量在两处都是接口</td>
+</tr>
+<tr>
+<td>Sim2Real 与零样本部署</td>
+<td><code>/home/yyl/ObsidianLibraries/VLM &amp; VLA/Stage 10-VLA 与具身智能/教程/第10周-SimToReal与结课总结.md</code></td>
+<td>&quot;两实验室零样本、不采集部署环境数据&quot;是世界模型泛化叙事的实证样本；对照 Sim2Real 的域随机化路线</td>
+</tr>
+<tr>
+<td>闭环评测</td>
+<td><code>/home/yyl/ObsidianLibraries/VLM &amp; VLA/Stage 10-VLA 与具身智能/教程/第5-6周-SimplerEnv闭环评测.md</code></td>
+<td>表 2/3 的&quot;真机 10 次试验&quot;闭环协议与 SimplerEnv 的仿真闭环评测互补，都是对&quot;离线指标 ≠ 会干活&quot;的回应</td>
+</tr>
+<tr>
+<td>BEV 与显式中间表示</td>
+<td><code>/home/yyl/ObsidianLibraries/自动驾驶/Stage 5-BEV感知-稠密与稀疏/教程/第1周-为什么需要BEV与坐标变换基础.md</code></td>
+<td>世界模型概念在自动驾驶的落点：JEPA 选&quot;抽象潜空间&quot;与 BEV 选&quot;结构化鸟瞰空间&quot;都是<strong>放弃像素保真换可预测性</strong>的表示选择，可对照讨论</td>
+</tr>
+<tr>
+<td>梯度与优化</td>
+<td><code>/home/yyl/ObsidianLibraries/数学基础/09-梯度与优化入门.md</code></td>
+<td>CEM 是零阶（无梯度）随机优化：能量对动作的梯度在本篇不可用（预测器内嵌 argmin 采样），一阶方法失效的典型场景</td>
+</tr>
+<tr>
+<td>Model-based RL 与规划</td>
+<td><code>/home/yyl/ObsidianLibraries/强化学习/03-动态规划-已知环境的求解.md</code> 与 <code>11-现代RL前沿概览.md</code></td>
+<td>MPC + receding horizon 是模型已知时的经典控制结构（对照动态规划的&quot;模型已知&quot;前提）；世界模型 + 规划 vs 策略学习的取舍在 model-based RL 脉络里延续</td>
+</tr>
+<tr>
+<td>Transformer 与 ViT 实现</td>
+<td><code>/home/yyl/ObsidianLibraries/PyTorch与深度学习/08-Transformer从零实现.md</code></td>
+<td>ViT patchify、3D-RoPE（特征维三段分轴旋转）、block-causal 注意力掩码——都是该章骨架的直接变体</td>
+</tr>
+</tbody>
+</table>
+<h2 id="10-面试视角"><a class="markdownIt-Anchor" href="#10-面试视角"></a> 10. 面试视角</h2>
+<p><strong>Q1：JEPA 为什么&quot;在潜空间预测&quot;而不重建像素？怎么防表示坍缩？</strong><br />
+答题要点：① 像素级细节大部分不可预测（草叶/树叶），重建目标把容量花在建模噪声上；预测表示允许 encoder 丢弃不可预测细节，表示自动推向可预测的抽象子空间——证据是同为 1B 级，掩码特征预测 SSv2 77.3 vs 像素重建 VideoMAEv2 56.1；② 防坍缩是<strong>架构性</strong>的：stop-gradient 切断目标侧梯度 + EMA 目标编码器（0.99925）缓动，不需要对比学习的负样本、也不需要 VICReg 的方差-协方差正则；③ 到 AC 阶段目标出自<strong>冻结</strong>编码器，坍缩风险天然消失——防坍缩成本被转移到预训练。追问点：与 BYOL/SimSiam 的区别（掩码带来&quot;预测另一部分&quot;的约束 vs 预测自己的增广视图）；为什么 L1 不用对比损失。</p>
+<p><strong>Q2：62 小时机器人数据凭什么够？V-JEPA 2-AC 的动作是怎么&quot;注入&quot;的？</strong><br />
+答题要点：迁移逻辑 = 100 万小时预训练把&quot;世界怎么动&quot;装进编码器，AC 阶段只学&quot;动作 → 表示空间位移&quot;这一个映射，所以数据需求从百万小时级掉到几十小时级；注入方式 = 动作 a_k（7 维 EE 差分）、本体状态 s_k、逐帧特征 z_k 经各自仿射变换投到预测器隐维后<strong>按时间交错</strong>，block-causal 注意力保证&quot;本步 patch 能看到本步及过去的动作/位姿/patch&quot;；两个损失 = teacher-forcing（稳定学单步动力学）+ 两步 rollout（把预测回喂，抑制推理时自回归误差累积，只回传一步梯度防训练不稳）。追问点：为什么编码器冻结（保留通用先验 + 防止 62h 小数据过拟合）；为什么不用全部 Droid（76K 轨迹里 &lt;4 秒的丢弃，以及左相机单视角策略）。</p>
+<p><strong>Q3：用能量最小化做 MPC 规划的完整流程？为什么不用策略网络（BC/VLA）？</strong><br />
+答题要点：流程 = 目标图与当前帧编码 → CEM 在动作序列上采样（高斯，初始 μ=0/σ=1，每轮取 top-k 更新分布）→ 能量 = 想象的 T 步后表示与目标表示的 L1 → 只执行第一个动作、receding horizon 重规划；部署参数 800 样本 × 10 轮 × 视野 1、动作限 L1 球半径 0.075、16 秒/动作（RTX 4090）。与 policy 学习的取舍：MPC 推理时计算、可利用失败数据（训练目标与成败无关）、任务换图即换无需重训；代价是 16 秒/步远慢于 VLA 单前向、长视野搜索空间指数膨胀（本篇实际视野=1，多步靠子目标切换）。追问点：CEM 为什么可行（能量地形光滑局部凸，图 9）；能量对动作不可导为什么还能优化（零阶方法 + top-k 精英采样）。</p>
+<p><strong>Q4：为什么 Cosmos 做 MPC 每步 4 分钟而 V-JEPA 2-AC 只要 16 秒？</strong><br />
+答题要点：结构差 = Cosmos 是 7B 潜扩散，“想象一步未来&quot;要跑完整个去噪链（且 rollout 出像素再编码比较），一次采样 = 几十次网络前向；V-JEPA 2-AC 想象一步 = 300M 预测器<strong>一次前向</strong>，采样多 10 倍（800 vs 80）仍快 15 倍；结果差（抓取/放置 0-20% vs 60-80%）叠加了扩散 rollout 的误差累积与像素比较的脆弱性。公平性提醒（面试加分项）：Cosmos 非为 MPC 设计、动作条件微调只是作者的一次适配，结论应表述为&quot;潜空间预测是 MPC 可行性的计算前提”，不是&quot;生成式世界模型更差&quot;的全面判词。</p>
+<p><strong>Q5：这条 JEPA 路线最大的未兑现承诺是什么？</strong><br />
+答题要点：LeCun 蓝图里 JEPA 只是感知-预测底座，其上要叠分层抽象（H-JEPA）、记忆、因果推理——这些都没有论文级证据；本篇的&quot;规划&quot;也只到贪心视野的抓放（子目标还得人工给图）。语言与推理能力的缺席是路线级软肋：VidQA 靠外挂 LLM，JEPA 预训练目标本身不产生推理。此外想象不可见（无生成能力）让&quot;模型到底学了什么&quot;的验证成本高（要另训解码器）。可以提的平衡观点：2025-11 LeCun 出走创业（AMI Labs）说明工业界愿意为该路线单独下注，但 Meta 主线已转向超级智能/LLM 产品化，V-JEPA 系的后续算力保障存疑。</p>
+<hr />
+<p><em>参考与争议出处：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2506.09985">arXiv 2506.09985</a> · <a target="_blank" rel="noopener" href="https://github.com/facebookresearch/vjepa2">facebookresearch/vjepa2</a> · <a target="_blank" rel="noopener" href="https://ai.meta.com/blog/v-jepa-2-world-model-benchmarks">Meta AI Blog: V-JEPA 2</a> · <a target="_blank" rel="noopener" href="https://news.ycombinator.com/item?id=44248165">HN 讨论帖 44248165</a> · <a target="_blank" rel="noopener" href="https://www.reuters.com/technology/yann-lecun-leave-meta-launch-ai-startup-focused-advanced-machine-intelligence-2025-11-19">LeCun 离开 Meta 创办世界模型公司（Reuters）</a> · <a target="_blank" rel="noopener" href="https://www.mittrchina.com/news/detail/15520">LeCun &quot;LLM 死胡同&quot;访谈（MIT Tech Review 中文）</a> · 04 · NVIDIA Cosmos 解读报告</em></p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87/" rel="tag"># 论文</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-09-Moshi-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="prev" title="Moshi · 解读报告">
+                  <i class="fa fa-angle-left"></i> Moshi · 解读报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-11-QuaRot-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="next" title="QuaRot · 解读报告">
+                  QuaRot · 解读报告 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

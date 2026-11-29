@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：MNN 推理引擎教程(README.md) ｜ 前置：05-Backend双层抽象与调度执行链(05-Backend双层抽象与调度执行链.md) ｜ 下一篇：07-GPU-NPU后端与内存体系(07-GPU-NPU后端与内存体系…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MNN推理引擎教程 · 06-CPU后端深潜与GEMM内核">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-06-CPU%E5%90%8E%E7%AB%AF%E6%B7%B1%E6%BD%9C%E4%B8%8EGEMM%E5%86%85%E6%A0%B8/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：MNN 推理引擎教程(README.md) ｜ 前置：05-Backend双层抽象与调度执行链(05-Backend双层抽象与调度执行链.md) ｜ 下一篇：07-GPU-NPU后端与内存体系(07-GPU-NPU后端与内存体系…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-11T07:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.895Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="MNN">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="移动端">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-06-CPU%E5%90%8E%E7%AB%AF%E6%B7%B1%E6%BD%9C%E4%B8%8EGEMM%E5%86%85%E6%A0%B8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-06-CPU%E5%90%8E%E7%AB%AF%E6%B7%B1%E6%BD%9C%E4%B8%8EGEMM%E5%86%85%E6%A0%B8/","path":"2026/09/11/MNN推理引擎教程-06-CPU后端深潜与GEMM内核/","title":"MNN推理引擎教程 · 06-CPU后端深潜与GEMM内核"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>MNN推理引擎教程 · 06-CPU后端深潜与GEMM内核 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#06-cpu-%E5%90%8E%E7%AB%AF%E6%B7%B1%E6%BD%9Cisa-%E5%88%86%E5%8F%91%E4%B8%8E-gemmattention-%E5%86%85%E6%A0%B8"><span class="nav-number">1.</span> <span class="nav-text"> 06 - CPU 后端深潜：ISA 分发与 GEMM&#x2F;attention 内核</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E4%B8%A4%E7%BA%A7%E5%88%86%E5%8F%91%E5%85%88%E9%80%89%E5%AD%90%E5%90%8E%E7%AB%AF%E5%86%8D%E6%8D%A2%E5%87%BD%E6%95%B0%E8%A1%A8"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. 两级分发：先选子后端，再换函数表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-gemm-%E6%94%B6%E6%95%9Bmnnpackedmatmul-%E5%AE%B6%E6%97%8F"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. GEMM 收敛：MNNPackedMatMul 家族</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-fp32-conv-%E7%9A%84%E5%90%AF%E5%8F%91%E5%BC%8F%E9%80%89%E8%B7%AFconvolutionfloatfactorycpp96-186"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. fp32 conv 的启发式选路（ConvolutionFloatFactory.cpp:96-186）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-cpuattentionattentionoption-%E7%BC%96%E7%A0%81%E4%B8%8E-smeneon-%E6%B7%B7%E5%90%88-decode"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. CPUAttention：attentionOption 编码与 SME&#x2F;NEON 混合 decode</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-int4-%E6%9D%83%E9%87%8D-reorder-%E4%B8%8E-mnn_low_memory-%E8%9E%8D%E5%90%88%E5%8F%8D%E9%87%8F%E5%8C%96-gemm"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. int4 权重 reorder 与 MNN_LOW_MEMORY 融合反量化 GEMM</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-06-CPU%E5%90%8E%E7%AB%AF%E6%B7%B1%E6%BD%9C%E4%B8%8EGEMM%E5%86%85%E6%A0%B8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="MNN推理引擎教程 · 06-CPU后端深潜与GEMM内核 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：MNN 推理引擎教程(README.md) ｜ 前置：05-Backend双层抽象与调度执行链(05-Backend双层抽象与调度执行链.md) ｜ 下一篇：07-GPU-NPU后端与内存体系(07-GPU-NPU后端与内存体系…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          MNN推理引擎教程 · 06-CPU后端深潜与GEMM内核
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-11 15:00:00" itemprop="dateCreated datePublished" datetime="2026-09-11T15:00:00+08:00">2026-09-11</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MNN/" itemprop="url" rel="index"><span itemprop="name">MNN</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.1k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：MNN 推理引擎教程(README.md) ｜ 前置：05-Backend双层抽象与调度执行链(05-Backend双层抽象与调度执行链.md) ｜ 下一篇：07-GPU-NPU后端与内存体系(07-GPU-NPU后端与内存体系…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="06-cpu-后端深潜isa-分发与-gemmattention-内核"><a class="markdownIt-Anchor" href="#06-cpu-后端深潜isa-分发与-gemmattention-内核"></a> 06 - CPU 后端深潜：ISA 分发与 GEMM/attention 内核</h1>
+<blockquote>
+<p>所属系列：MNN 推理引擎教程 ｜ 前置：05-Backend双层抽象与调度执行链 ｜ 下一篇：07-GPU-NPU后端与内存体系<br />
+证据基线：commit <code>da16b74d</code>。主战场 <code>source/backend/cpu/CPUBackend.cpp</code>、<code>compute/CommonOptFunction.cpp</code>、<code>CPUMatMul.cpp</code>、<code>arm/arm64/MNNPackedMatMul.S</code>、<code>compute/ConvolutionFloatFactory.cpp</code>、<code>CPUAttention.cpp</code>。本文不做性能断言；代码注释中的性能数字一律标注&quot;引用自注释&quot;。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((CPU后端深潜))</span><br><span class="line">    子后端分发</span><br><span class="line">      Arm82 fp16精度</span><br><span class="line">      BF16 Low_BF16</span><br><span class="line">      AVX2 x86</span><br><span class="line">      RVV riscv</span><br><span class="line">      兜底普通CPUBackend</span><br><span class="line">    CoreFunctions函数表</span><br><span class="line">      cpuinfo探测五标志</span><br><span class="line">      MNN_CPU_TARGET压制</span><br><span class="line">      SDot I8mm SME2 RVV逐级替换</span><br><span class="line">    GEMM收敛</span><br><span class="line">      pack A再调MNNPackedMatMul</span><br><span class="line">      eP整块 Remain余数</span><br><span class="line">      arm64手写汇编421行</span><br><span class="line">      SME2 FP32变体</span><br><span class="line">    conv启发式</span><br><span class="line">      1x1快路径</span><br><span class="line">      Strassen类</span><br><span class="line">      Winograd试算</span><br><span class="line">      tiled兜底</span><br><span class="line">    CPUAttention调度</span><br><span class="line">      attentionOption编码</span><br><span class="line">      flash乘8 量化模8</span><br><span class="line">      SME NEON混合decode</span><br><span class="line">      divisionRatio 41</span><br><span class="line">    低比特权重</span><br><span class="line">      int4 reorder家族</span><br><span class="line">      W4 W3 W2 kernel</span><br><span class="line">      MNN_LOW_MEMORY融合GEMM</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li>看懂 CPU 后端的<strong>两级分发</strong>：子后端选择（Arm82/BF16/AVX2/RVV）与 ISA 级函数表替换（SDot/I8mm/SME2）。</li>
+<li>理解 GEMM 为何全部收敛到 <code>MNNPackedMatMul</code> 家族，以及 pack 布局与 eP/Remain 分工。</li>
+<li>掌握 fp32 conv 的四路启发式选路（1x1 快路径/Strassen/Winograd/tiled）。</li>
+<li>拆解 CPUAttention 的 SME/NEON 混合 decode 调度与量化 KV 组合展开，以及 int4 权重与 <code>MNN_LOW_MEMORY</code> 融合反量化 GEMM。</li>
+</ol>
+<h2 id="1-两级分发先选子后端再换函数表"><a class="markdownIt-Anchor" href="#1-两级分发先选子后端再换函数表"></a> 1. 两级分发：先选子后端，再换函数表</h2>
+<p><strong>第一级在 <code>CPUBackend::onCreate</code></strong>（<code>source/backend/cpu/CPUBackend.cpp:331-364</code>，Observed in source）——按&quot;编译宏 + cpuinfo + 精度配置&quot;选择子后端：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">ifdef</span> MNN_USE_ARMV82</span></span><br><span class="line">    <span class="keyword">if</span> (core-&gt;supportFp16arith &amp;&amp; precision == BackendConfig::Precision_Low) &#123;</span><br><span class="line">        res = <span class="keyword">new</span> <span class="built_in">Arm82Backend</span>(<span class="keyword">this</span>, memory);            <span class="comment">// :334-335 fp16 子后端</span></span><br><span class="line">    &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> MNN_SUPPORT_BF16</span></span><br><span class="line">    <span class="keyword">if</span> (precision == BackendConfig::Precision_Low_BF16 &amp;&amp; BF16Functions::<span class="built_in">get</span>()) &#123;  <span class="comment">// :341</span></span><br><span class="line">        res = <span class="keyword">new</span> <span class="built_in">CPUBackend</span>(<span class="keyword">this</span>, precision, memory, MNN_FORWARD_CPU_EXTENSION);   <span class="comment">// :342</span></span><br><span class="line">    &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line">    <span class="keyword">if</span> (flags == MNN_CPU_USE_DEFAULT_BACKEND) &#123; ... &#125;    <span class="comment">// :347-350</span></span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> MNN_USE_SSE</span></span><br><span class="line">    <span class="keyword">if</span> (AVX2Backend::<span class="built_in">isValid</span>()) &#123; res = <span class="keyword">new</span> <span class="built_in">AVX2Backend</span>(...); &#125;  <span class="comment">// :353-354</span></span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">if</span> defined(__riscv) &amp;&amp; defined(MNN_USE_RVV)</span></span><br><span class="line">    <span class="keyword">if</span> (<span class="built_in">MNNGetCoreFunctions</span>()-&gt;supportRVV) &#123; res = <span class="keyword">new</span> <span class="built_in">RVVBackend</span>(...); &#125;  <span class="comment">// :359-360</span></span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line">    res = <span class="keyword">new</span> <span class="built_in">CPUBackend</span>(...);                           <span class="comment">// :364 兜底</span></span><br></pre></td></tr></table></figure>
+<p>要点：<strong>Arm82 不是独立 forward type</strong>——它以 fp16 精度请求（<code>Precision_Low</code>）+ <code>supportFp16arith</code> 双条件被选中，返回时统一 <code>setMetaPtr(pMeta)</code>（:367，04 章注入链落点）。Arm82 子后端的自有函数表是 fp16 pack=8：<code>gInstance-&gt;bytes = 2; gInstance-&gt;pack = 8</code>（<code>source/backend/arm82/Arm82Functions.cpp:3535/:3538</code>，对照基线 CPU 的 pack=4/bytes=4，<code>CommonOptFunction.cpp:5185-5188</code>）。</p>
+<p><strong>第二级是函数指针表 ISA 替换</strong>。<code>CoreFunctions</code> 是一个大结构体，<code>MNNCoreFunctionInit</code>（<code>source/backend/cpu/compute/CommonOptFunction.cpp:5158</code> 起）先填基线实现（如 <code>MNNPackedMatMul</code> :5165），再按 cpuinfo 探测结果逐级覆盖（:5281-5290 读取五个标志 <code>supportFp16arith/SDot/I8mm/SME2/RVV</code>）：</p>
+<ul>
+<li><strong>SDot</strong>（:5313-5319）：<code>MNNReorderWeightInt4 → Arm82 版</code>等 int8 相关替换；</li>
+<li><strong>I8mm</strong>（:5320-5323）：再换 <code>Arm86</code> 版；</li>
+<li><strong>RVV</strong>（:5346-5367）：RISC-V 上整表换 <code>*_RVV</code>（含 <code>MNNPackedMatMulFP32_RVV</code> :5356）；</li>
+<li><strong>SME2</strong> 最后覆盖（:5402-5423）：<code>MNNPackedMatMul → MNNPackedMatMulFP32_SME2</code>（:5417）、pack 模式 → <code>SME2MNNGetMatMulPackMode</code>（:5419）等——后写的赢，所以优先级天然是 SME2 &gt; I8mm &gt; SDot &gt; 基线。</li>
+</ul>
+<p><strong>MNN_CPU_TARGET 可压制探测结果</strong>（:5294-5309）：环境变量取值 0-3，<code>fp16arith/sdot ≥1</code>、<code>i8mm ≥2</code>、<code>sme2 ≥3</code> 才生效，否则按低档功能集跑——调试老设备行为用；注意它在 <code>#ifdef MNN_PIPELINE_PROFILE</code> 门控内（:5294），<strong>非默认编译产物可用</strong>。x86 侧同款机制在 <code>x86_x64/FunctionDispatcher.cpp:40</code>（打印 SSE/AVX2/FMA/AVX512/AVX512VNNI 五个有效特征）。</p>
+<h2 id="2-gemm-收敛mnnpackedmatmul-家族"><a class="markdownIt-Anchor" href="#2-gemm-收敛mnnpackedmatmul-家族"></a> 2. GEMM 收敛：MNNPackedMatMul 家族</h2>
+<p>矩阵乘的唯一热路径是&quot;<strong>先 pack，再进 MNNPackedMatMul</strong>&quot;。调用点在 <code>CPUMatMul.cpp:266-270</code>（Observed in source）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (xC == eP) &#123;</span><br><span class="line">    core-&gt;<span class="built_in">MNNPackedMatMul</span>(TC, TA, TB, parameters, postPtr, biasPtr, <span class="literal">nullptr</span>, <span class="literal">nullptr</span>);        <span class="comment">// :267</span></span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    core-&gt;<span class="built_in">MNNPackedMatMulRemain</span>(TC, TA, TB, xC, parameters, postPtr, biasPtr, ...);           <span class="comment">// :269</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>前置是 A 侧 pack：<code>MNNPackForMatMul_A</code>（lP&gt;1 时 :243）或转置（:246-260），并按 <code>matmulBytes</code> 决定是否顺手做 <code>MNNFp32ToLowp</code>（:263-265）；后置是 <code>MNNUnpackCUnit(Transpose)</code> 回布局（:271-287）。<strong>全部通过函数表调用</strong>——所以 02 章 CPUBackend 的两次分发（选子后端）+ 01 章的 ISA 替换，实际都作用在这一个调用点。</p>
+<p>汇编本体：<code>source/backend/cpu/arm/arm64/MNNPackedMatMul.S</code>（421 行，<code>asm_function MNNPackedMatMul</code> :15，签名注释 :16）——手写 NEON：prologue 保存 v8-v15 callee-saved（:18-21），v0-v2 装 A、v3-v4 装 B、<strong>v8-v31 全部留给 C 累加</strong>（:30-32 注释），postParameters 带 Min/Max clamp（:38-39）。同族还有 <code>MNNPackedMatMulRemain.S</code>、<code>arm32</code> 版、<code>bf16/MNNPackedMatMul_BF16.S</code>（<code>ls</code> 观察）；SME2 路径的 <code>MNNPackedMatMulFP32_SME2</code> 经函数表替换接入（:5417）。AVX2/AVX512/x86 侧同理由 AVX2Backend 自带函数集实现，ISA 特征经 FunctionDispatcher 探测（:40）。Unknown 边界：各汇编变体的内部 tile 形状未逐一反汇编，只到&quot;函数表 + 符号存在&quot;层面。</p>
+<h2 id="3-fp32-conv-的启发式选路convolutionfloatfactorycpp96-186"><a class="markdownIt-Anchor" href="#3-fp32-conv-的启发式选路convolutionfloatfactorycpp96-186"></a> 3. fp32 conv 的启发式选路（ConvolutionFloatFactory.cpp:96-186）</h2>
+<p><code>_createUnit</code>（:114 起）按序试探（Observed in source）：</p>
+<ol>
+<li><strong>fastWay 判据</strong>（:142-143）：<code>kernelY&lt;mark&gt;1 &amp;&amp; kernelX&lt;/mark&gt;1 &amp;&amp; 输出宽高&lt;mark&gt;输入宽高 &amp;&amp; stride&lt;/mark&gt;1</code>——即&quot;1x1、无缩放、步长 1&quot;。</li>
+<li><strong>MNN_LOW_MEMORY 低内存路径</strong>（:150-162）：<code>lowMemory &amp;&amp; weightQuantInfo &amp;&amp; originWeightSize==0</code> 时——<code>Memory_Low</code> 先试 <code>extension-&gt;createInt8GemmExecution</code>（:148-151，见第 5 节），失败退 <code>DenseConvInt8TiledExecutor</code>（:152-153）；否则 <code>DenseConvolutionTiledExecutor</code>（:155-157）。</li>
+<li><strong>1x1 快路径</strong>（:165-168）：非 <code>MNN_REDUCE_SIZE</code> 且 fastWay → <code>Convolution1x1Strassen</code>——类名带 Strassen 的 1x1 专用实现（:102 注释提及原 Strassen 路径）。</li>
+<li><strong>Winograd vs tiled 试算</strong>（:170-186）：hint 禁用或 <code>canUseWinograd</code> 为假 → tiled（:170-175）；否则分别算 <code>bestTileConvolutionConfig</code> 与 <code>bestWinogradUnit</code>（:177-180），<code>winogradConfig.unit &lt;= 1</code> 退 tiled（:181-182），胜出才 <code>createWinogradImpl</code>（:183-186）。<strong>选路靠运行时试算而非静态规则</strong>。</li>
+<li>零散旁路：OneDNN（:118-120）、稀疏（:120-124）、KleidiAI（:126-133 与 1x1 KleidiAIConvolution :101-105）。</li>
+</ol>
+<h2 id="4-cpuattentionattentionoption-编码与-smeneon-混合-decode"><a class="markdownIt-Anchor" href="#4-cpuattentionattentionoption-编码与-smeneon-混合-decode"></a> 4. CPUAttention：attentionOption 编码与 SME/NEON 混合 decode</h2>
+<p><strong>量化组合由一个整数编码</strong>（<code>CPUAttention.cpp:157-194</code>，Observed in source）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> attentionOption = ...<span class="built_in">hint</span>().attentionOption;      <span class="comment">// :157</span></span><br><span class="line">mUseFlashAttention = (attentionOption / <span class="number">8</span> == <span class="number">1</span>);      <span class="comment">// :158 高位=flash attention</span></span><br><span class="line"><span class="type">int</span> quantMode = attentionOption % <span class="number">8</span>;                  <span class="comment">// :162</span></span><br><span class="line"><span class="comment">// :160-161 注释: 0:无量化 1:K int8 2:K+V int8 3:K TQ3 4:K+V TQ3 5:K TQ4 6:K+V TQ4</span></span><br><span class="line"><span class="keyword">if</span> (mValueQuantMode == KVQuantMode::Int8 &amp;&amp; !mUseFlashAttention) &#123;</span><br><span class="line">    mValueQuantMode = KVQuantMode::None;              <span class="comment">// :191-193 V int8 仅 flash 模式</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>一个 int 同时编码 flash 与量化档位，04 章的 TQ3/TQ4 KV 在这里变成 attention 的执行分支。</p>
+<p><strong>SME/NEON 混合调度</strong>（:375-401，MNN_SME2 门控）：decode（<code>seqLen == 1</code>）且 flash、KV 无量化、fp16、<code>supportSME2</code>、<code>smeCoreNumber &gt; 0</code>、线程数多于 SME 核数、且（多 SME 核或 GQA 组 ≤2）才启用 <code>mUseMixedSmeNeonMatMul</code>（:380-384）；:376-378 注释解释为何 fp16-only——NEON 兼容线程反交错 SME 打包 KV 的代价在 fp32 上不划算（“0.6B t4 kv512 goes 0.030 -&gt; 0.018 ms with no-mix”，<strong>引用自注释非实测</strong>）。比例来自 <code>divisionRatio</code> 的编码（:389-400）：<code>lightProp = totalProp % 8</code>，默认 41 → light=1——decode 阶段 SME 与 NEON 单核同担（与 <code>Backend.hpp:79-84</code> 注释&quot;Prefill 6x、Decode 1x&quot;一致；hint 默认值 41 同见 :84，llm 侧 config 键 <code>cpu_sme2_neon_division_ratio</code> 默认 41，<code>llm.cpp:309</code>）。</p>
+<p><strong>线程内分工</strong>（:776-792）：SME 组按 <code>smeDecodeRatio</code> 加权分得 item 数（:783-788）；:778-780 注释给出确定性设计——混合模式下&quot;哪个线程算哪个 item 决定数值&quot;，所以<strong>每种 kernel 变体各用独立原子计数器</strong>（<code>splitNextNeon</code> :777），组内动态、组间固定，保证结果与线程时序无关。</p>
+<h2 id="5-int4-权重-reorder-与-mnn_low_memory-融合反量化-gemm"><a class="markdownIt-Anchor" href="#5-int4-权重-reorder-与-mnn_low_memory-融合反量化-gemm"></a> 5. int4 权重 reorder 与 MNN_LOW_MEMORY 融合反量化 GEMM</h2>
+<p><strong>int4 权重 reorder 家族</strong>：<code>MNNReorderWeightInt4</code> 五个 ISA 版本——基线标量（<code>CommonOptFunction.cpp:600</code>）、Arm82 NEON（:715）、Arm86 I8mm（:5321）、SME2（:5408）、RVV（:5354），经函数表分发；消费端在 <code>ConvInt8TiledExecutor.cpp:770/:788</code>（weight reorder 进 kernel 布局）。</p>
+<p><strong>融合反量化 GEMM 的 kernel 选择</strong>（<code>ConvInt8TiledExecutor.cpp:1510-1530</code>，MNN_LOW_MEMORY 门控，Observed in source）：</p>
+<ul>
+<li>动态量化路径用单 kernel <code>Int8GemmKernel</code>（:1512-1513）；</li>
+<li><strong>W4 权重</strong> → <code>Int8GemmKernel_W4</code>，planeSize==1（即 1x1 conv/线性层）且在线 reorder 时换 <code>MNNGemmInt8AddBiasScale_w4_Unit_FP32_DecodeMax</code>——<strong>反量化融合进 GEMM 主循环</strong>的变体（:1516-1520）；</li>
+<li>W2/W3 各有独立 kernel（:1520-1524）；fp16 输出走 <code>MNNGemmInt8AddBiasScale_Unit_FP16</code>（:1527-1528）。</li>
+</ul>
+<p>衔接 01 章 :90-92 的&quot;裁剪史&quot;：旧的 <code>MNN_CPU_WEIGHT_DEQUANT_GEMM</code> 已永久移除，<strong>所有低比特权重路径收敛到 <code>MNN_LOW_MEMORY</code> 这一套</strong>——conv 侧入口在 <code>ConvolutionFloatFactory.cpp:150-153</code>（<code>createInt8GemmExecution</code> 扩展点，<code>CPUExtension.hpp:23-26</code>），matmul 侧在 <code>DenseConvolutionTiledExecutor</code> 同族。</p>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li>CPU 后端两级分发：onCreate 选子后端（Arm82 需 fp16 精度 + supportFp16arith，pack=8/bytes=2；AVX2/RVV/BF16 各有门槛；兜底普通 CPUBackend），函数表按 SDot/I8mm/SME2 逐级覆盖，<code>MNN_CPU_TARGET</code> 可压制（PIPELINE_PROFILE 编译门控）。</li>
+<li>GEMM 单点收敛：pack A → <code>MNNPackedMatMul</code>（整 eP 块）/<code>MNNPackedMatMulRemain</code>（余数），全部经函数表调用，ARM64 手写汇编 421 行，SME2/RVV/BF16 各自替换接入。</li>
+<li>conv 四路启发式：LOW_MEMORY 低比特先行 → 1x1 fastWay 走 <code>Convolution1x1Strassen</code> → Winograd 与 tiled 各自试算对比 → unit&lt;=1 退 tiled。</li>
+<li>CPUAttention：<code>attentionOption</code> 一个 int 编码 flash（/8）与量化档（%8，int8/TQ3/TQ4 各 K、K+V 两档，V-int8 仅 flash）；decode 混合调度条件严苛（fp16+无量化+SME2+多核），SME 份额由 <code>divisionRatio=41</code> 的 light 位（=1）决定，混合时用 per-variant 计数器保证确定性。</li>
+<li>低比特权重：<code>MNNReorderWeightInt4</code> 五 ISA 版本 + <code>Int8GemmKernel_W4/W3/W2</code> 与 <code>*_DecodeMax</code> 融合反量化变体，统一在 <code>MNN_LOW_MEMORY</code> 之下。</li>
+<li>下一章横向展开：GPU/NPU 后端与统一内存分配体系——07-GPU-NPU后端与内存体系。</li>
+</ul>
+<hr />
+<p><strong>前置</strong>：05-Backend双层抽象与调度执行链 ｜ <strong>下一篇</strong>：07-GPU-NPU后端与内存体系 ｜ <strong>回目录</strong>：README</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/MNN/" rel="tag"># MNN</a>
+              <a href="/tags/%E7%A7%BB%E5%8A%A8%E7%AB%AF/" rel="tag"># 移动端</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-05-Backend%E5%8F%8C%E5%B1%82%E6%8A%BD%E8%B1%A1%E4%B8%8E%E8%B0%83%E5%BA%A6%E6%89%A7%E8%A1%8C%E9%93%BE/" rel="prev" title="MNN推理引擎教程 · 05-Backend双层抽象与调度执行链">
+                  <i class="fa fa-angle-left"></i> MNN推理引擎教程 · 05-Backend双层抽象与调度执行链
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/11/MNN%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-07-GPU-NPU%E5%90%8E%E7%AB%AF%E4%B8%8E%E5%86%85%E5%AD%98%E4%BD%93%E7%B3%BB/" rel="next" title="MNN推理引擎教程 · 07-GPU-NPU后端与内存体系">
+                  MNN推理引擎教程 · 07-GPU-NPU后端与内存体系 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

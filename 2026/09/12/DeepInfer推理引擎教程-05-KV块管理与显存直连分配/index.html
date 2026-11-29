@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：DeepInfer 推理引擎教程(README.md) ｜ 前置：04-C++调度器与DP投票(04-C++调度器与DP投票.md) ｜ 下一篇：06-TileLang算子层与数值格式(06-TileLang算子层与数值格式.m…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DeepInfer推理引擎教程 · 05-KV块管理与显存直连分配">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-05-KV%E5%9D%97%E7%AE%A1%E7%90%86%E4%B8%8E%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：DeepInfer 推理引擎教程(README.md) ｜ 前置：04-C++调度器与DP投票(04-C++调度器与DP投票.md) ｜ 下一篇：06-TileLang算子层与数值格式(06-TileLang算子层与数值格式.m…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-11T21:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.919Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="DeepInfer">
+<meta property="article:tag" content="推理引擎">
+<meta property="article:tag" content="教程">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-05-KV%E5%9D%97%E7%AE%A1%E7%90%86%E4%B8%8E%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-05-KV%E5%9D%97%E7%AE%A1%E7%90%86%E4%B8%8E%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D/","path":"2026/09/12/DeepInfer推理引擎教程-05-KV块管理与显存直连分配/","title":"DeepInfer推理引擎教程 · 05-KV块管理与显存直连分配"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>DeepInfer推理引擎教程 · 05-KV块管理与显存直连分配 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#05-kv-%E5%9D%97%E7%AE%A1%E7%90%86%E4%B8%8E%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D"><span class="nav-number">1.</span> <span class="nav-text"> 05 - KV 块管理与显存直连分配</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-blockmanager%E4%BE%B5%E5%85%A5%E5%BC%8F%E9%93%BE%E8%A1%A8-ref_count-pin"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. BlockManager：侵入式链表 + ref_count pin</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-forkpin-%E7%88%B6%E5%9D%97-%E5%85%B1%E4%BA%AB-state-%E5%85%8B%E9%9A%86%E5%B0%BE%E5%9D%97"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. fork：pin 父块、共享 state、克隆尾块</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%AE%B9%E9%87%8F%E8%AE%B0%E8%B4%A6%E5%85%A8%E9%93%BE%E4%BB%8E%E5%AE%9E%E6%B5%8B%E5%88%B0-num_gpu_blocks"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. 容量记账全链：从实测到 num_gpu_blocks</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-cacheengineuint8-interleaved-kv-%E5%9D%97%E4%B8%8E-gpu_states"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. CacheEngine：uint8 interleaved KV 块与 gpu_states</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D%E5%99%A8%E7%BB%95%E8%BF%87-torch-%E7%BC%93%E5%AD%98%E5%88%86%E9%85%8D%E5%99%A8"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. 显存直连分配器：绕过 torch 缓存分配器</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-kv-%E5%86%99%E6%A7%BDslot_mapping-%E5%9C%A8-c-prepare-%E9%98%B6%E6%AE%B5%E7%94%9F%E6%88%90"><span class="nav-number">1.8.</span> <span class="nav-text"> 6. KV 写槽：slot_mapping 在 C++ prepare 阶段生成</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-05-KV%E5%9D%97%E7%AE%A1%E7%90%86%E4%B8%8E%E6%98%BE%E5%AD%98%E7%9B%B4%E8%BF%9E%E5%88%86%E9%85%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="DeepInfer推理引擎教程 · 05-KV块管理与显存直连分配 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：DeepInfer 推理引擎教程(README.md) ｜ 前置：04-C++调度器与DP投票(04-C++调度器与DP投票.md) ｜ 下一篇：06-TileLang算子层与数值格式(06-TileLang算子层与数值格式.m…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          DeepInfer推理引擎教程 · 05-KV块管理与显存直连分配
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-12 05:30:00" itemprop="dateCreated datePublished" datetime="2026-09-12T05:30:00+08:00">2026-09-12</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/DeepInfer/" itemprop="url" rel="index"><span itemprop="name">DeepInfer</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.5k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：DeepInfer 推理引擎教程(README.md) ｜ 前置：04-C++调度器与DP投票(04-C++调度器与DP投票.md) ｜ 下一篇：06-TileLang算子层与数值格式(06-TileLang算子层与数值格式.m…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="05-kv-块管理与显存直连分配"><a class="markdownIt-Anchor" href="#05-kv-块管理与显存直连分配"></a> 05 - KV 块管理与显存直连分配</h1>
+<blockquote>
+<p>所属系列：DeepInfer 推理引擎教程 ｜ 前置：04-C<ins>调度器与DP投票 ｜ 下一篇：06-TileLang算子层与数值格式<br />
+证据基线：commit <code>a679bb86</code>。主线：<strong>线 1（块管理与记账）+ 线 2（直连分配器）</strong>。本章是两条阅读路线的交汇点：上面接 C</ins> 调度器，下面接 TileLang kernel。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((KV块管理与显存直连分配))</span><br><span class="line">    BlockManager</span><br><span class="line">      侵入式双向空闲链表</span><br><span class="line">      ref_count pin</span><br><span class="line">      block0 哨兵不用</span><br><span class="line">      双实例联合锁</span><br><span class="line">      allocate_seq 同锁分配</span><br><span class="line">    fork与pin</span><br><span class="line">      pin父块表</span><br><span class="line">      pin父state</span><br><span class="line">      克隆state尾块</span><br><span class="line">    容量记账全链</span><br><span class="line">      profile_run 实测峰值</span><br><span class="line">      MoE模拟 1.8</span><br><span class="line">      allreduce取均值</span><br><span class="line">      向下取偶数</span><br><span class="line">    CacheEngine分配</span><br><span class="line">      uint8 interleaved块</span><br><span class="line">      V41 data加scale</span><br><span class="line">      gpu_states 两倍预留</span><br><span class="line">      SWA ring公式</span><br><span class="line">    显存直连分配</span><br><span class="line">      cuMemAlloc 绕过torch</span><br><span class="line">      aclrtMalloc</span><br><span class="line">      CUDA IPC</span><br><span class="line">      pinned共享内存池</span><br><span class="line">    写槽生成</span><br><span class="line">      slot_mapping C++侧</span><br><span class="line">      SWA环形写位</span><br><span class="line">      FlashMLA忽略block_table</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li>吃透 C++ <code>BlockManager</code> 的数据结构：侵入式双向空闲链表 + ref_count pin + block 0 哨兵，以及 KV 块与 state <strong>双实例联合分配</strong>。</li>
+<li>走通<strong>容量记账全链</strong>：profile_run 实测 → DP 组均值 → 向下取偶 → CacheEngine 分配。</li>
+<li>理解<strong>显存直连分配器</strong>（cuMemAlloc/aclrtMalloc）为何绕开 torch 缓存分配器，以及 CUDA IPC 与跨进程 pinned 池的用途。</li>
+<li>掌握 KV 写槽 <code>slot_mapping</code>（含 SWA 环形写位）的生成位置与 FlashMLA 路径对 block_table 的真实态度。</li>
+</ol>
+<h2 id="1-blockmanager侵入式链表-ref_count-pin"><a class="markdownIt-Anchor" href="#1-blockmanager侵入式链表-ref_count-pin"></a> 1. BlockManager：侵入式链表 + ref_count pin</h2>
+<p>数据结构 <code>Blocks</code>（Observed，<code>csrc/engine/block_manager.hpp:27-117</code>）：</p>
+<ul>
+<li><strong>block 0 哨兵不用</strong>：:27 注释原话 “NOTE: gpu blocks 0 是不用的，所以这里 0 代表空”——next/prev 指针用 0 表示&quot;无&quot;，block 0 天然是哨兵；<code>Blocks(_n)</code> 里 <code>_head(1), _tail(_n-1), _size(_n-1)</code>（:28），可用块从 1 开始。</li>
+<li><strong>侵入式双向空闲链表</strong>：<code>struct block</code> 只有三个 int——<code>ref_count/next/prev</code>（:105-111），链表指针存在块记录自身里，无额外堆结构；构造时串成 1→2→…→n-1（:30-34）。</li>
+<li><strong>分配</strong>：<code>allocate()</code> = <code>_pop_front()</code>（取链表头）+ <code>ref_count += 1</code>（:82-86）——从空闲链表摘下即视为被引用。</li>
+<li><strong>pin</strong>：<code>pin_block</code> 要求已引用，<code>ref_count += 1</code>（:88-93）——共享块（fork 的父块）靠额外计数防提前释放。</li>
+<li><strong>释放</strong>：<code>free()</code> 减计数，归零才 <code>_push_back</code> 回链表尾（:95-103）；<code>_erase</code>/<code>_push_back</code> 都校验 ref_count==0（:42-43, :57）。</li>
+</ul>
+<p><code>BlockManager</code> 本体继承 <code>Lockable</code>（:119-187），对外成对暴露锁内/锁外接口：<code>can_allocate_nolock</code> 返回三态 <code>OK/LATER/NEVER</code>（:128-136）、<code>allocate_nolock</code> 批量分配返回 block_table（:138-145）、<code>free_blocks_nolock</code> <strong>逆序释放</strong>（:147-149，<code>rbegin→rend</code>）、<code>pin_blocks_nolock</code>（:157-161）。</p>
+<p><strong>双实例与联合锁</strong>：LLMEngine 同时持有 KV 块与 state 两个 BlockManager 实例，并把两者都传给 C++ Scheduler（<code>llm_engine.py:307-311</code>：<code>Scheduler(block_size, self.block_manager, self.state_manager, ...)</code>）。锁的封装 <code>BlockManagerMutexAcquire</code>（:189-243）：</p>
+<ul>
+<li>构造时<strong>先锁 state_manager 再锁 block_manager</strong>，析构逆序解锁（:190-204）——固定加锁顺序防死锁；</li>
+<li><code>allocate_seq</code>（:207-214）：<code>block_manager-&gt;allocate_nolock(seq.get_num_blocks())</code> 分配 block_table <strong>与</strong> <code>state_manager-&gt;allocate_single_nolock()</code> 分配 state_id <strong>在同一把锁下完成</strong>——KV 块和 state 作为整体原子分配；</li>
+<li><code>try_allocate_seq</code>（:217-239）：先对两者做 can_allocate 检查（:227-228），任一不够返回 false，<code>NEVER</code>（将来也不可能够）直接 TORCH_CHECK 报错（:232）。</li>
+</ul>
+<h2 id="2-forkpin-父块-共享-state-克隆尾块"><a class="markdownIt-Anchor" href="#2-forkpin-父块-共享-state-克隆尾块"></a> 2. fork：pin 父块、共享 state、克隆尾块</h2>
+<p>fork 一个 seq 时的内存动作（Observed，<code>scheduler.hpp:1108-1117</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">py::gil_scoped_release release;                       <span class="comment">// :1109</span></span><br><span class="line">block_manager-&gt;<span class="built_in">pin_blocks</span>(fork_seq-&gt;cache.block_table);  <span class="comment">// :1110 pin 父块表（fork seq 起步共享同一份块表）</span></span><br><span class="line"><span class="keyword">if</span> (state_manager) &#123;</span><br><span class="line">    fork_seq-&gt;cache.state_id = seq-&gt;cache.state_id;   <span class="comment">// :1112 fork seq 先共享父 state</span></span><br><span class="line">    state_manager-&gt;<span class="built_in">pin_block</span>(seq-&gt;cache.state_id);    <span class="comment">// :1113 pin 父 state</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>fork seq 复用父块的 block_table（:1088 直接拷贝），全部 pin 上（:1110）；state 也先共享并 pin（:1112-1113）。真正的&quot;分家&quot;发生在它进 running 时：<code>_schedule_decode</code> 的 forked 分支先 <code>_clone_state</code>（分配新 state、记入 clone_states，:602-606）再克隆<strong>尾块</strong>——父块表最后一块可能被父 seq 继续写（“可能写了一半的块”，:582 注释），所以复制到新块，尾后块记录 <code>(block, 0)</code> 对（:612-615，dst=0 表示只 unpin 不拷贝，第 04 章）。prompt 未完成的 fork seq 进 waiting 队头等重算（:1115-1116）。解 pin 由第 03 章的 DeferredRelease 在拷贝完成后执行（<code>llm_engine.py:109-116</code>）。</p>
+<h2 id="3-容量记账全链从实测到-num_gpu_blocks"><a class="markdownIt-Anchor" href="#3-容量记账全链从实测到-num_gpu_blocks"></a> 3. 容量记账全链：从实测到 num_gpu_blocks</h2>
+<p><code>profile_num_available_blocks</code>（Observed，<code>deepinfer/worker/base.py:212-267</code>）五步：</p>
+<ol>
+<li><strong>实测峰值</strong>：<code>torch.cuda.reset_peak_memory_stats()</code> 后跑 <code>model_runner.profile_run(cache_config)</code>（:217-225）。profile_run 用 dummy 输入 + <strong>MoE 均衡模拟</strong>：<code>envs.DEEPINFER_FORCE_IMBALANCE_RATIO = 1.8</code> 跑一遍再置 0（<code>model_runner.py:509-512</code>，注释 “with MoE simulated imbalance enabled”）——专家负载按 1.8 倍不均衡因子模拟（消费点 <code>models/v4_modules/mlp.py:367-370</code>），让峰值显存覆盖最坏专家分布。</li>
+<li><strong>非 torch 内存并入峰值</strong>：<code>peak = peak_torch + max(non_torch, 0)</code>，non_torch = 驱动总占用 − torch 占用（:232-234）——NCCL buffer、框架外分配都算进去。</li>
+<li><strong>可得 KV 内存</strong>：<code>available = total_gpu_memory * gpu_memory_utilization - peak</code>（:235），再<strong>减去 state cache 固定预留</strong>：<code>state_size * 2</code>，注释 “state store &amp; copy buffer, 所以要开两倍大小”（:241-244）。</li>
+<li><strong>除以块大小</strong>：<code>num_gpu_blocks = available // cache_block_size</code>（:245-246），块字节数来自 <code>CacheEngine.get_cache_block_size</code>（:237-240）。</li>
+<li><strong>全组对齐</strong>：把 num_gpu_blocks 张成 tensor，<code>dist.all_reduce(SUM, world_group)</code> 后 <code>// world_size // 2 * 2</code>（:264-266）——<strong>全组取均值再向下取偶数</strong>，写回 <code>cache_config.num_gpu_blocks</code>（:267）。取均值保证同组各 rank 分到相同的块数（DP 投票要求各 rank 步型一致，第 04 章）；取偶是分配粒度要求（Derived 推论，代码未注明动机）。</li>
+</ol>
+<h2 id="4-cacheengineuint8-interleaved-kv-块与-gpu_states"><a class="markdownIt-Anchor" href="#4-cacheengineuint8-interleaved-kv-块与-gpu_states"></a> 4. CacheEngine：uint8 interleaved KV 块与 gpu_states</h2>
+<p>拿到 num_gpu_blocks 后 <code>init_cache_engine</code> 构造 CacheEngine（<code>base.py:270-272</code>），核心是 <code>allocate_gpu_cache</code>（Observed，<code>deepinfer/worker/cache_engine.py:918-966</code>）：</p>
+<ul>
+<li><strong>layout 先行</strong>：<code>get_kvcache_layout(cfg, block_size)</code>（:921）返回逐层 <code>(层, 偏移, 字节)</code> 表，“每 token interleaved KV cache 的 data+scale 总字节数”（:52）；V41 格式&quot;每 token 存 [data | scale]&quot;——FP8 版每 token [512B FP8 data | 16B UE8M0 scale]（:218），FP4 版 288B/16 token（:213）；格式定义在 <code>tilelang_ops/cache_common.py</code> 的 <code>V41_FORMAT / V41_FP4_FORMAT</code>（:22 import）。数值格式体系第 06 章展开。</li>
+<li><strong>一次分配整块 KV</strong>：<code>blocks = self._alloc_gpu_uint8((num_gpu_blocks, *block_shape), &quot;kvcache&quot;)</code>（:936-938）——<strong>uint8 原始字节块</strong>，无任何 dtype 语义，怎么解释是 kernel 的事；<code>padding_bytes</code> 已含在逐层 layout 里（:931-934 注释 “各层长度已包含层内 32B padding”）。</li>
+<li><strong>state 块</strong>：<code>gpu_states = self._alloc_gpu_uint8(state_shape, &quot;state&quot;)</code>（:955-958）——呼应记账第 3 步的两倍预留（store &amp; copy buffer）。</li>
+<li><strong>打包</strong>：<code>GPUCacheInterface(cache_config, cfg, gpu_blocks, state_blocks)</code>（:960-965），即之后 model forward 里的 <code>self.gpu_cache</code>。</li>
+</ul>
+<p><strong>SWA ring 与落盘粒度</strong>（Observed，<code>cache_engine.py:88-108</code>）：</p>
+<ul>
+<li><code>get_inference_swa_block_size = (window_size + DEEPINFER_MAX_BACKTRACKING_TOKENS) if window_size &gt; 0 else 0</code>（:93）——<strong>SWA 环 = 滑窗 + 最大回退长度</strong>（nextn 投机要回退 n 个 token，:91 注释）；</li>
+<li><code>get_kvstore_swa_block_size</code> 在此之上叠 YoCo 截断余量，docstring：“kvstore 落盘只在 **128（落盘粒度）**的整倍数落，prefill 时可能不会触发落盘，多存一段才能保证多轮命中”（:101-108）——跨请求 KV 复用的落盘侧按 128-token 粒度对齐（存储系统本身不在仓库，第 01 章边界）。</li>
+</ul>
+<h2 id="5-显存直连分配器绕过-torch-缓存分配器"><a class="markdownIt-Anchor" href="#5-显存直连分配器绕过-torch-缓存分配器"></a> 5. 显存直连分配器：绕过 torch 缓存分配器</h2>
+<p><code>_alloc_gpu_uint8</code> 的底层是 <code>cuda_utils.alloc_tensor</code>（<code>cache_engine.py:912-916</code>）——C++ 侧直连 driver API（Observed）：</p>
+<ul>
+<li><strong>CUDA</strong>（<code>csrc/cuda_utils.cpp:77-89</code>）：<code>cuMemAlloc</code> 按 <code>round_up_page_size</code>（4096 对齐，:79）分配，blob tensor 的 deleter 是 <code>direct_cuda_free</code> → <code>cuMemFree</code>（:66-75）——<strong>分配与释放都走 driver API，完全不经 torch 的 caching allocator</strong>（Derived：torch 缓存分配器只在 <code>torch.*</code> 分配路径介入；from_blob + 自定义 deleter 不归它管）。失败返回 <code>std::nullopt</code> 并打日志（:83-88）而非抛异常。</li>
+<li><strong>NPU</strong>（<code>csrc/asc_utils.cpp:88-99</code>）：<code>aclrtMalloc(ACL_MEM_MALLOC_HUGE_FIRST)</code>（:90）+ <code>free_npu_memory</code> deleter，tensor 挂在 <code>PrivateUse1</code> device（:94）——NPU 通过 PrivateUse1 后端接入 torch；<code>cuda_copy_async</code> 对应 <code>aclrtMemcpyAsync</code>（:101-104）。</li>
+<li><strong>为什么直连</strong>（Derived）：KV 块是几 GB 级的一次性常驻分配，生命周期=引擎生命周期；绕开缓存分配器可获得稳定地址（调度器发号施令的 block_id 直接乘块字节偏移，<code>scheduler.hpp:1283,1297</code> 的 <code>ptr + dst * state_size</code>），也避免 cache 碎片与 split 干扰 CUDA graph 捕获。</li>
+<li><strong>跨进程共享</strong>（Observed）：<code>export_ipc_tensor</code>/<code>import_ipc_tensor</code>（<code>cuda_utils.cpp:54-59, 34-48</code>，cuMemExportToShareableHandle / 打开 IPC handle，deleter <code>direct_cuda_close_ipc_handle</code> :15-20）——直连分配的内存可跨引擎进程共享；主机侧配套 <code>SharedTorchMemoryPool</code>（<code>deepinfer/shared_memory.py:80-114</code>）：<code>multiprocessing.shared_memory</code> 整块分配 + <strong>pin 成 host pinned memory 加速 H2D</strong>（:114），元数据用 <code>share_memory_()</code> storage 共享（:84），底座 posix_ipc（:27-33）。多模态图像字节走这条池（第 09 章）。</li>
+</ul>
+<h2 id="6-kv-写槽slot_mapping-在-c-prepare-阶段生成"><a class="markdownIt-Anchor" href="#6-kv-写槽slot_mapping-在-c-prepare-阶段生成"></a> 6. KV 写槽：slot_mapping 在 C++ prepare 阶段生成</h2>
+<p>每层 attention 写 KV 需要知道&quot;每个新 token 写进哪个物理槽位&quot;。DeepInfer 把这份 <code>slot_mapping</code> 放在 <strong>C++ prepare 阶段</strong>生成（Observed，<code>csrc/engine/input_metadata/prepare_tensor_input_v4.cpp:40-109</code>）：</p>
+<ul>
+<li><strong>压缩 token 写槽 <code>slot_mapping_store_ca</code></strong>（:40-96）：按压缩率 n 逐个生成——prompt 步槽位 = <code>block_table[j/compressed_block_size] * compressed_block_size + j % compressed_block_size</code>（:60），即<strong>块表查址 + 块内偏移</strong>；decode 步只有产生新 compressed token 的 query 有值，其余 pad -1（:82-91）。engram 压缩 token 与正文 token 各自成表。</li>
+<li><strong>SWA 环形写位 <code>slot_mapping_store_swa</code></strong>（:98-108）：<code>state_id * swa_block_size + (seqlen_k - seqlen_q + j) % swa_block_size</code>（:104）——state 基址 + 对 swa_block_size <strong>取模</strong>，即环形缓冲的循环写位；不在窗口内的 query 写 -1（:105-106）。这就是第 4 节 “SWA ring = window_size + MAX_BACKTRACKING” 的硬件落点：环只比窗口大一个回退量，旧 token 被覆盖是设计使然。</li>
+</ul>
+<p><strong>FlashMLA 路径对 block_table 的真实态度</strong>（Observed，<code>deepinfer/model_executor/layers/attention_backend.py:128-129</code>）：decode 稀疏路径调用 <code>flash_mla_with_kvcache</code> 时传 <code>block_table=None</code>，注释原话 “<strong>FlashMLA 保留形参但当前忽略</strong>”（<code>cache_seqlens=None</code> 同上 :129）——kernel 实际靠 <code>indices=indices_in_kvcache</code>（:135）的显式索引数组寻址，而非 paged block_table。Derived：这意味着本引擎的 KV&quot;分页&quot;只在 C++ 记账层（block_table 供调度器/克隆/落盘寻址），FlashMLA decode 热路径消费的是 prepare 阶段展开好的索引列表。</p>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li><code>Blocks</code>：侵入式双向空闲链表（块记录自带 prev/next）+ ref_count pin，block 0 哨兵不用（<code>block_manager.hpp:27-117</code>）；<code>BlockManagerMutexAcquire</code> 固定顺序双锁，<code>allocate_seq</code> 同锁联合分配 KV 块与 state（:189-243）。</li>
+<li>fork：pin 父块表 + pin 父 state（<code>scheduler.hpp:1110,1113</code>），进 running 时克隆 state 与尾块（:602-617）——分家成本只付在&quot;可能写一半&quot;的尾块上。</li>
+<li>记账全链：profile_run（MoE 1.8 倍不均衡模拟，<code>model_runner.py:509-512</code>）→ 峰值并入非 torch 内存 → <code>total*util - peak - 2×state</code>（<code>base.py:235-244</code>）→ world_group allreduce 取均值向下取偶（:264-266）。</li>
+<li>CacheEngine 一次分配 uint8 interleaved KV 块（V41 每 token [512B data|16B UE8M0 scale]）与两倍预留 gpu_states（<code>cache_engine.py:936-958</code>）；SWA 环 = window_size + MAX_BACKTRACKING（:93），kvstore 按 128-token 粒度落盘（:101-108）。</li>
+<li>直连分配：cuMemAlloc/aclrtMalloc 绕过 torch 缓存分配器（<code>cuda_utils.cpp:77-89</code>、<code>asc_utils.cpp:88-99</code>），配套 CUDA IPC 导出/导入（:34-59）与 posix_ipc pinned 共享池（<code>shared_memory.py:80-114</code>）。</li>
+<li>slot_mapping（含 SWA 环形写位 <code>state_id*swa_block_size + pos % swa_block_size</code>）由 C++ prepare 生成（<code>prepare_tensor_input_v4.cpp:98-108</code>）；FlashMLA decode 忽略 block_table 形参、走显式 indices（<code>attention_backend.py:128</code>）。</li>
+</ul>
+<blockquote>
+<p>前置：04-C++调度器与DP投票 ｜ 下一篇：06-TileLang算子层与数值格式 ｜ 回目录：README</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/DeepInfer/" rel="tag"># DeepInfer</a>
+              <a href="/tags/%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E/" rel="tag"># 推理引擎</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-04-C++%E8%B0%83%E5%BA%A6%E5%99%A8%E4%B8%8EDP%E6%8A%95%E7%A5%A8/" rel="prev" title="DeepInfer推理引擎教程 · 04-C++调度器与DP投票">
+                  <i class="fa fa-angle-left"></i> DeepInfer推理引擎教程 · 04-C++调度器与DP投票
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/12/DeepInfer%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-06-TileLang%E7%AE%97%E5%AD%90%E5%B1%82%E4%B8%8E%E6%95%B0%E5%80%BC%E6%A0%BC%E5%BC%8F/" rel="next" title="DeepInfer推理引擎教程 · 06-TileLang算子层与数值格式">
+                  DeepInfer推理引擎教程 · 06-TileLang算子层与数值格式 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

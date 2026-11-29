@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：LiteRT-LM端侧推理教程(README.md) ｜ 前置：03-会话层与执行调度模型(03-会话层与执行调度模型.md) ｜ 下一篇：05-KV状态内存与量化布局(05-KV状态内存与量化布局.md) 证据基线：commi…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="LiteRT-LM端侧推理教程 · 04-解码主循环与流式输出">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/12/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-04-%E8%A7%A3%E7%A0%81%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E6%B5%81%E5%BC%8F%E8%BE%93%E5%87%BA/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：LiteRT-LM端侧推理教程(README.md) ｜ 前置：03-会话层与执行调度模型(03-会话层与执行调度模型.md) ｜ 下一篇：05-KV状态内存与量化布局(05-KV状态内存与量化布局.md) 证据基线：commi…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-11T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.911Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="LiteRT">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="端侧">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/12/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-04-%E8%A7%A3%E7%A0%81%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E6%B5%81%E5%BC%8F%E8%BE%93%E5%87%BA/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/12/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-04-%E8%A7%A3%E7%A0%81%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E6%B5%81%E5%BC%8F%E8%BE%93%E5%87%BA/","path":"2026/09/12/LiteRT-LM端侧推理教程-04-解码主循环与流式输出/","title":"LiteRT-LM端侧推理教程 · 04-解码主循环与流式输出"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>LiteRT-LM端侧推理教程 · 04-解码主循环与流式输出 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#04-%E8%A7%A3%E7%A0%81%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E6%B5%81%E5%BC%8F%E8%BE%93%E5%87%BA"><span class="nav-number">1.</span> <span class="nav-text"> 04 - 解码主循环与流式输出</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E5%85%A8%E6%99%AF%E4%B8%80%E4%B8%AA-decode-%E6%AD%A5%E7%9A%84%E6%B5%81%E6%B0%B4%E7%BA%BF"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. 全景：一个 decode 步的流水线</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E4%B8%BB%E5%BE%AA%E7%8E%AF%E9%80%90%E6%AE%B5taskscc757-966"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. 主循环逐段（tasks.cc:757-966）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E7%BB%88%E6%AD%A2%E5%88%A4%E5%AE%9A%E4%B8%8E%E7%BB%93%E6%9D%9F%E7%8A%B6%E6%80%81"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. 终止判定与结束状态</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#31-shouldstop-%E7%9A%84%E5%9B%9B%E6%9D%A1%E4%BB%B6taskscc142-163"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 3.1 ShouldStop 的四条件（tasks.cc:142-163）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#32-kmaxnumtokensreached-vs-kdonetaskscc1018-1039"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 3.2 kMaxNumTokensReached vs kDone（tasks.cc:1018-1039）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-decodeandsample%E5%A4%96%E9%83%A8%E5%86%85%E9%83%A8%E5%8F%8C%E8%B7%AF%E9%87%87%E6%A0%B7taskscc506-585"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. DecodeAndSample：外部&#x2F;内部双路采样（tasks.cc:506-585）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E8%BE%93%E5%87%BA%E7%AE%A1%E7%BA%BF%E5%81%9C%E6%AD%A2%E5%BA%8F%E5%88%97%E8%BF%87%E6%BB%A4%E4%B8%8E%E5%A2%9E%E9%87%8F-detokenize"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. 输出管线：停止序列过滤与增量 detokenize</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-stoptokenstreamfilter%E9%98%B2%E5%81%9C%E6%AD%A2%E5%BA%8F%E5%88%97%E6%B3%84%E6%BC%8F%E8%BF%9B%E6%B5%81taskscc176-246"><span class="nav-number">1.7.1.</span> <span class="nav-text"> 5.1 StopTokenStreamFilter：防停止序列泄漏进流（tasks.cc:176-246）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-%E5%A2%9E%E9%87%8F-detokenizetaskscc404-417"><span class="nav-number">1.7.2.</span> <span class="nav-text"> 5.2 增量 detokenize（tasks.cc:404-417）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E9%87%87%E6%A0%B7%E5%99%A8%E5%B7%A5%E5%8E%82%E4%B8%8E-cpu-topk-kernel"><span class="nav-number">1.8.</span> <span class="nav-text"> 6. 采样器工厂与 CPU TopK kernel</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-gpu-%E5%A4%B1%E8%B4%A5%E8%87%AA%E5%8A%A8%E5%9B%9E%E9%80%80-cpusampler_factorycc833-858"><span class="nav-number">1.8.1.</span> <span class="nav-text"> 6.1 GPU 失败自动回退 CPU（sampler_factory.cc:833-858）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-cpu-topk-%E7%9A%84%E4%B8%89%E6%AE%B5%E5%AE%9E%E7%8E%B0sampling_cpu_utilcc126-201%E8%AF%81%E6%8D%AE%E7%BA%BF-2"><span class="nav-number">1.8.2.</span> <span class="nav-text"> 6.2 CPU TopK 的三段实现（sampling_cpu_util.cc:126-201，证据线 2）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/12/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-04-%E8%A7%A3%E7%A0%81%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E6%B5%81%E5%BC%8F%E8%BE%93%E5%87%BA/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="LiteRT-LM端侧推理教程 · 04-解码主循环与流式输出 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：LiteRT-LM端侧推理教程(README.md) ｜ 前置：03-会话层与执行调度模型(03-会话层与执行调度模型.md) ｜ 下一篇：05-KV状态内存与量化布局(05-KV状态内存与量化布局.md) 证据基线：commi…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          LiteRT-LM端侧推理教程 · 04-解码主循环与流式输出
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-12 00:00:00" itemprop="dateCreated datePublished" datetime="2026-09-12T00:00:00+08:00">2026-09-12</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/LiteRT-LM/" itemprop="url" rel="index"><span itemprop="name">LiteRT-LM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.4k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：LiteRT-LM端侧推理教程(README.md) ｜ 前置：03-会话层与执行调度模型(03-会话层与执行调度模型.md) ｜ 下一篇：05-KV状态内存与量化布局(05-KV状态内存与量化布局.md) 证据基线：commi…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="04-解码主循环与流式输出"><a class="markdownIt-Anchor" href="#04-解码主循环与流式输出"></a> 04 - 解码主循环与流式输出</h1>
+<blockquote>
+<p>所属系列：LiteRT-LM端侧推理教程 ｜ 前置：03-会话层与执行调度模型 ｜ 下一篇：05-KV状态内存与量化布局<br />
+证据基线：commit <code>8d6643b9</code>。本篇主战场 <code>runtime/core/tasks.cc</code>（证据线 1），采样 kernel 部分为证据线 2。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((解码主循环与流式输出))</span><br><span class="line">    Decode 主循环 tasks.cc 757-966</span><br><span class="line">      DecodeOneStep::Create 866-874</span><br><span class="line">      while true 875</span><br><span class="line">      取消分支 876-893</span><br><span class="line">        PrefillLastSampledTokens</span><br><span class="line">      双预算 898-911</span><br><span class="line">        output_budget_left</span><br><span class="line">        context_budget_left</span><br><span class="line">        max(1, min)</span><br><span class="line">      增量收集 921-952</span><br><span class="line">      kProcessing 回调 954-958</span><br><span class="line">      ShouldStop break 961</span><br><span class="line">    终止判定</span><br><span class="line">      ShouldStop 142-163 四条件</span><br><span class="line">        命中停止序列</span><br><span class="line">        benchmark 步数</span><br><span class="line">        KV 满 max_num_tokens</span><br><span class="line">        输出满 max_output_tokens</span><br><span class="line">      结束状态 1018-1039</span><br><span class="line">        kMaxNumTokensReached</span><br><span class="line">        kDone</span><br><span class="line">    双路采样 506-585</span><br><span class="line">      外部 sampler</span><br><span class="line">        DecodeLogits</span><br><span class="line">        约束 ProcessLogits</span><br><span class="line">        SampleToIdAndScoreBuffer</span><br><span class="line">      内部 executor</span><br><span class="line">        ExecutorDecodeParams</span><br><span class="line">        VerifyDraft 或 Decode</span><br><span class="line">      超预算回退 SetCurrentStep 380-390</span><br><span class="line">    输出管线</span><br><span class="line">      StopTokenStreamFilter 176-246</span><br><span class="line">        整段命中 丢弃</span><br><span class="line">        部分命中 扣留</span><br><span class="line">        未命中 放行</span><br><span class="line">      增量 detokenize 404-417</span><br><span class="line">    采样器工厂</span><br><span class="line">      GPU kUnavailable 回退 CPU 833-858</span><br><span class="line">        三个 sampler 动态库</span><br><span class="line">      CPU TopK 126-201</span><br><span class="line">        k=1 SIMD MaxElement</span><br><span class="line">        k&lt;=1024 最小堆</span><br><span class="line">        k&gt;1024 nth_element</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li><strong>逐行走通</strong> <code>tasks.cc</code> 的 <code>Decode</code> 主循环（:757-966）：双预算计算每步限额、取消处理、增量收集、流式回调、终止判定。</li>
+<li>分清两种&quot;结束&quot;：<code>ShouldStop</code>（:142-163）四条件的判定，与 <code>kMaxNumTokensReached</code>/<code>kDone</code>（:1018-1039）的状态区分。</li>
+<li>拆 <code>DecodeAndSample</code>（:506-585）的<strong>外部采样</strong>（DecodeLogits → 约束 ProcessLogits → Sampler）与<strong>内部采样</strong>（executor 内嵌 sampler）两条路。</li>
+<li>掌握输出管线的三个细节：<code>StopTokenStreamFilter</code> 防停止序列流式泄漏、增量 detokenize、GPU 采样器失败自动回退 CPU。</li>
+</ol>
+<h2 id="1-全景一个-decode-步的流水线"><a class="markdownIt-Anchor" href="#1-全景一个-decode-步的流水线"></a> 1. 全景：一个 decode 步的流水线</h2>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">Decode 主循环 while(true)            tasks.cc:875</span><br><span class="line">   │ 取消检查                          :876-893</span><br><span class="line">   │ 双预算算 max_tokens_this_step     :898-911</span><br><span class="line">   ▼</span><br><span class="line">DecodeOneStep::Run                   :916 → :372</span><br><span class="line">   │ DecodeAndSample                 :506-585（第 4 节双路）</span><br><span class="line">   │ 停止序列过滤 StopTokenStreamFilter   :404 → :176-246</span><br><span class="line">   │ 增量 detokenize                  :406-417</span><br><span class="line">   ▼</span><br><span class="line">Responses(kProcessing) 流式回调      :954-958</span><br><span class="line">   │</span><br><span class="line">ShouldStop → break / 继续            :961-965</span><br></pre></td></tr></table></figure>
+<p>03 章的 <code>AddDecodeTask</code> 最终落到这个循环；09 章的 MTP 决策也埋在它调用的 <code>DecodeOneStep</code> 里。</p>
+<h2 id="2-主循环逐段taskscc757-966"><a class="markdownIt-Anchor" href="#2-主循环逐段taskscc757-966"></a> 2. 主循环逐段（tasks.cc:757-966）</h2>
+<p>以下均 Observed in source（证据线 1）：</p>
+<ul>
+<li><strong>入口与前置</strong>（:757-795）：签名收 16 个参数——executor、tokenizer、stop_token_detector、benchmark、外部 sampler（可空）、随机状态、惩罚/NGram/抑制 token 配置、约束、已解码 token 缓冲 <code>decoded_ids</code>、回调、取消旗标、双预算、思考 token 配置、投机解码配置与 draft ids。:779-790 前置拦截：外部采样路径不支持 draft 验证、且只允许单候选——09 章的伏笔。</li>
+<li><strong>建步进器</strong>（:866-874）：<code>DecodeOneStep::Create(...)</code> 把循环里每步要用的状态（含约束、投机配置）打包。</li>
+<li><strong>while(true)</strong>（:875）：取消分支（:876-893）先收尾 benchmark，再处理外部采样的尾巴——<code>PrefillLastSampledTokens</code>：外部采样时最后一个已采样 token 还挂在 <code>decoded_ids</code> 里没进 KV，必须补一发 prefill 才能优雅收场（:886-888 注释明说）。</li>
+<li><strong>双预算</strong>（:898-911）：注释直言 “<code>max_output_tokens</code> 和 <code>max_num_tokens</code> 数的是 token 不是 decode step”——因为一个投机步可能吐多个 token（:898-900）；<code>executor.GetCurrentStep()</code> 取的就是 <strong>KV cache 位置</strong>（:901-903 注释与调用）。然后：<code>output_budget_left = max_output_tokens - tokens_decoded_this_turn</code>、<code>context_budget_left = max_num_tokens - tokens_in_context</code>，每步限额 <code>max_tokens_this_step = max(1, min(两者))</code>——<strong>保底 1</strong>，让步总能推进，到限则由 ShouldStop 收尾（:908-909 注释明说）。</li>
+<li><strong>执行与收集</strong>（:916-952）：<code>run_one_step-&gt;Run(decoded_ids_to_use, max_tokens_this_step)</code> 返回 <code>all_done</code>；随后按候选收集增量文本。空文本的三种合法原因写在注释里（:929-933）：提前停止 / 部分 BPE 序列 / 匹配到部分停止 token。流式模式填 <code>step_*</code> 数组；非流式直接累加进 <code>final_*</code>。</li>
+<li><strong>流式回调</strong>（:954-958）：有更新才发——<code>callback(Responses(TaskState::kProcessing, ...))</code>，这正是 02 章 Python <code>run_decode_async</code> 逐 chunk 收到的那批对象。</li>
+<li><strong>终止</strong>（:961-965）：<code>ShouldStop(*all_done, benchmark_decode_token_count, num_decode_steps, current_step, max_num_tokens, max_output_tokens)</code> 为真则 break。</li>
+</ul>
+<h2 id="3-终止判定与结束状态"><a class="markdownIt-Anchor" href="#3-终止判定与结束状态"></a> 3. 终止判定与结束状态</h2>
+<h3 id="31-shouldstop-的四条件taskscc142-163"><a class="markdownIt-Anchor" href="#31-shouldstop-的四条件taskscc142-163"></a> 3.1 ShouldStop 的四条件（tasks.cc:142-163）</h3>
+<p><code>bool ShouldStop(bool hit_stop_tokens, int benchmark_decode_token_count, int num_decoded_steps, int current_step, int max_num_tokens, int max_output_tokens)</code>（Observed）按序判：</p>
+<ol>
+<li><code>hit_stop_tokens &amp;&amp; benchmark_decode_token_count == 0</code>——命中停止序列且 benchmark 没指定步数，提前收；</li>
+<li>benchmark 指定了步数且步数走够——benchmark 优先于停止序列；</li>
+<li><code>current_step &gt;= max_num_tokens</code>——<strong>KV cache 写满</strong>；</li>
+<li><code>num_decoded_steps &gt;= max_output_tokens</code>——输出预算耗尽。</li>
+</ol>
+<p>注意四条件里 benchmark 分支刻意排在停止序列之后：跑基准时要的就是固定步数，早停反而毁数据。</p>
+<h3 id="32-kmaxnumtokensreached-vs-kdonetaskscc1018-1039"><a class="markdownIt-Anchor" href="#32-kmaxnumtokensreached-vs-kdonetaskscc1018-1039"></a> 3.2 kMaxNumTokensReached vs kDone（tasks.cc:1018-1039）</h3>
+<p>退出循环后（:1018-1039，Observed）：<strong>当前步触顶 <code>max_num_tokens</code> 就返回 <code>TaskState::kMaxNumTokensReached</code>，否则 <code>kDone</code></strong>。流式路径在 :1018-1021 提前返回裸状态；非流式路径在 :1033-1036 把状态与全文一起打包。自定义采样还会把逐步分数平均成 <code>final_scores</code>（:1023-1031），无 token 则给 <code>-inf</code>。03 章调度层把 kMaxNumTokensReached 当&quot;可解除的依赖&quot;正是接在这里——上下文写满不是错误，下一轮 prefill 还能接龙。</p>
+<h2 id="4-decodeandsample外部内部双路采样taskscc506-585"><a class="markdownIt-Anchor" href="#4-decodeandsample外部内部双路采样taskscc506-585"></a> 4. DecodeAndSample：外部/内部双路采样（tasks.cc:506-585）</h2>
+<p><code>DecodeOneStep</code> 的核心（<code>tasks.cc:506-585</code>，Observed），以 <code>sampler_ != nullptr</code> 分岔：</p>
+<p><strong>外部采样路径</strong>（:507-555）——sampler 由调用方注入：</p>
+<ol>
+<li><code>decoded_ids</code> 必须存在（:510-513），复制一份作 executor 输入；</li>
+<li>约束状态机只吃 decode 步的 id（首步的 last_token_ids 来自 prefill，跳过）——<code>constrained_decoder_-&gt;UpdateState</code>（:519-523）；</li>
+<li><code>executor_.DecodeLogits(inputs)</code> 拿 logits（:529）；</li>
+<li>约束激活时 <code>ProcessLogits(output_logits)</code> 在 logits 上就地掩蔽（:536-539）——约束解码的钩子，09 章的 Rust llguidance 后端从这里接入；</li>
+<li>每候选先抽一个 uniform（贪心也照抽、只是不用，:545-550 注释原话），再 <code>sampler_-&gt;SampleToIdAndScoreBuffer(...)</code> 就地写入 <code>decoded_ids</code>（:552-555）。</li>
+</ol>
+<p><strong>内部采样路径</strong>（:556-585）——采样器内嵌在 executor 里：打包 <code>ExecutorDecodeParams</code>（取消旗标、投机配置、随机状态、<code>max_num_tokens_to_emit</code>、约束器，:566-575），有 draft 则 <code>executor_.VerifyDraft(draft_token_ids, decode_params)</code>（:578-581，09 章主角），否则 <code>executor_.Decode(decode_params)</code>（:583）。<strong>两条路的分界就是&quot;采样发生在谁那边&quot;</strong>：外部采样让宿主进程掌控随机性（可换自定义采样器），内部采样少一次 logits 拷贝、由 GPU kernel 直接出 id。</p>
+<p><strong>超预算回退</strong>：<code>DecodeOneStep::Run</code> 里（<a target="_blank" rel="noopener" href="http://tasks.cc:372">tasks.cc:372</a> 调 <code>DecodeAndSample</code>；:380-390）若本步实际产出超过 <code>max_num_tokens_to_emit</code>，就 <code>executor_.SetCurrentStep(current_step - num_dropped)</code> 把多出的步回退——<strong>让最后一个产出 token 变成 pending 输入</strong>，与单步语义对齐（Observed）。这是投机步&quot;多吐了怎么办&quot;的答案。</p>
+<h2 id="5-输出管线停止序列过滤与增量-detokenize"><a class="markdownIt-Anchor" href="#5-输出管线停止序列过滤与增量-detokenize"></a> 5. 输出管线：停止序列过滤与增量 detokenize</h2>
+<h3 id="51-stoptokenstreamfilter防停止序列泄漏进流taskscc176-246"><a class="markdownIt-Anchor" href="#51-stoptokenstreamfilter防停止序列泄漏进流taskscc176-246"></a> 5.1 StopTokenStreamFilter：防停止序列泄漏进流（tasks.cc:176-246）</h3>
+<p>流式输出最大的坑：停止序列（如 <code>&lt;/s&gt;</code>）逐 token 到达时，前几个 token 看起来无害，等整段对上才发现该停——此时前几个 token 已经流出去了。这个过滤器（Observed）用每候选一个 <code>stop_token_buffer_</code> 解决（:176-246）：</p>
+<ul>
+<li><strong>整段命中</strong>（:200-212）：<code>GetStepsBeforeStopTokens()[i]</code> 给出停止序列前的 token 数 L，放行缓冲前段、<strong>丢弃停止序列本体</strong>、标记 <code>candidate_stopped_</code>，此后该候选永远吐空（:192-194）；</li>
+<li><strong>部分命中</strong>（:216-231）：<code>MaxPartialStopTokenLength</code> 有疑似前缀时只扣留尾部 <code>max_length</code> 个 token，其余照常放行；</li>
+<li><strong>未命中</strong>（:232-237）：全量放行并清缓冲。</li>
+</ul>
+<h3 id="52-增量-detokenizetaskscc404-417"><a class="markdownIt-Anchor" href="#52-增量-detokenizetaskscc404-417"></a> 5.2 增量 detokenize（tasks.cc:404-417）</h3>
+<p><code>DecodeOneStep::Run</code> 每步的收尾三连（Observed）：<code>stop_token_filter_.ProcessStep(step_tokens)</code>（:404）→ <code>detokenizer_.ProcessStep(tokens_to_feed)</code>（:406，BPE 部分序列被扣到拼完才吐）→ 拼进 <code>result_text_</code>/<code>result_token_ids_</code>（:408-415）。这与 2 节主循环里&quot;空文本的三种原因&quot;严丝合缝：BPE 半个词、部分停止序列、提前停止，都让某步的可见输出为空。</p>
+<h2 id="6-采样器工厂与-cpu-topk-kernel"><a class="markdownIt-Anchor" href="#6-采样器工厂与-cpu-topk-kernel"></a> 6. 采样器工厂与 CPU TopK kernel</h2>
+<h3 id="61-gpu-失败自动回退-cpusampler_factorycc833-858"><a class="markdownIt-Anchor" href="#61-gpu-失败自动回退-cpusampler_factorycc833-858"></a> 6.1 GPU 失败自动回退 CPU（sampler_factory.cc:833-858）</h3>
+<p><code>runtime/components/sampler_factory.cc:833-858</code>（Observed，证据线 1）：<code>Backend::GPU</code> 分支先 <code>CreateGpuSampler(...)</code>；<strong>只有 <code>kUnavailable</code> 这一种失败</strong>才走回退——其余失败（真错误）原样返回（:840-844）。回退时打出的 WARNING 是全库最实用的排障信息之一（:846-853）：它点名三个采样器动态库——<code>libLiteRtTopKWebGpuSampler.so</code>、<code>libLiteRtTopKOpenClSampler.so</code>、<code>libLiteRtTopKMetalSampler.dylib</code>，并告诉你去 <code>prebuilt/</code> 找、放 <code>LD_LIBRARY_PATH</code>。随后 <code>ABSL_FALLTHROUGH_INTENDED</code> 落到 <code>Backend::CPU</code> 的 <code>CreateCpuSampler</code>（:855-858）。<strong>GPU 图照跑，只有采样掉回 CPU</strong>——所以&quot;GPU 模式但采样在 CPU&quot;不会报错，只会慢，排障先看有没有这条 WARNING。</p>
+<h3 id="62-cpu-topk-的三段实现sampling_cpu_utilcc126-201证据线-2"><a class="markdownIt-Anchor" href="#62-cpu-topk-的三段实现sampling_cpu_utilcc126-201证据线-2"></a> 6.2 CPU TopK 的三段实现（sampling_cpu_util.cc:126-201，证据线 2）</h3>
+<p><code>runtime/components/sampling_cpu_util.cc</code> 的 <code>TopKTokenIds</code>（Observed）按 k 分三路：</p>
+<ul>
+<li><strong>k==1 贪心</strong>（:138-143）：走 <code>MaxElement</code>；</li>
+<li><strong>k&lt;=1024</strong>（:146-183）：固定容量的<strong>最小堆</strong>——<code>LogitIndex{logit,index}</code> 结构，<code>absl::c_make_heap/pop_heap/push_heap</code> 维护 top-k（:150-166），最后按 logit 降序、index 升序排序输出（:176-183，tie-break 用 index 保证确定性）；</li>
+<li><strong>k&gt;1024</strong>（:186-201）：<code>std::nth_element</code> O(N) 平均分区，注释明说只保证前 k 名就位、第 k 位之后无序。</li>
+</ul>
+<p><code>MaxElement</code> 才是 SIMD 主场（:86-123）：<code>kTileSize=128</code> 分块，每块调 <code>Max&lt;kTileSize&gt;</code>（:59-83）——<strong>Highway 显式向量化</strong>（<code>hn::FixedTag&lt;float,4&gt;</code> 双 4-lane 向量按 <code>kTileSize</code> 步进 fold，:63-72），注释交代动机：“Android arm64 opt 构建上编译器不会自动向量化标量循环”；只有 tile 内出现新 max 才回扫定位索引（:104-113），省掉绝大多数 tile 的索引搜索。</p>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li><strong>主循环</strong>：<code>tasks.cc:757-966</code> 的 while(true) 每步 = 双预算限额（:898-911，<code>max(1, min(output_left, context_left))</code>，KV 位置即 <code>GetCurrentStep</code>）→ <code>DecodeOneStep::Run</code> → 增量收集 → <code>kProcessing</code> 流式回调（:954-958）→ <code>ShouldStop</code>（:961）。</li>
+<li><strong>两种结束</strong>：<code>ShouldStop</code>（:142-163）判&quot;何时停&quot;；<code>kMaxNumTokensReached</code>/<code>kDone</code>（:1018-1039）区分&quot;为何停&quot;——KV 满不算错误（03 章依赖图可解除），自定义采样分数在退出时取均值。</li>
+<li><strong>双路采样</strong>（:506-585）：外部路 DecodeLogits → 约束 ProcessLogits → Sampler 写回 decoded_ids；内部路 <code>ExecutorDecodeParams</code> 直调 executor 的 Decode/VerifyDraft；投机步超发由 <code>SetCurrentStep</code> 回退（:380-390）。</li>
+<li><strong>输出管线</strong>：<code>StopTokenStreamFilter</code>（:176-246）三分支杜绝停止序列前缀泄漏；增量 detokenize（:404-417）让 BPE 半词与部分匹配都&quot;憋住&quot;再吐。</li>
+<li><strong>采样器</strong>：GPU 采样器缺库（<code>kUnavailable</code>）自动回退 CPU（<code>sampler_factory.cc:833-858</code>，WARNING 提示到 <code>prebuilt/</code> 寻找——本 checkout 的 prebuilt/ 下暂无这三个采样器库）；CPU TopK 按 k 走 SIMD MaxElement（<code>sampling_cpu_util.cc:59-123</code>）/最小堆（:146-183）/nth_element（:186-201）。</li>
+</ul>
+<blockquote>
+<p>前置：03-会话层与执行调度模型 ｜ 下一篇：05-KV状态内存与量化布局 ｜ 回目录：README</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/" rel="tag"># 端侧</a>
+              <a href="/tags/LiteRT/" rel="tag"># LiteRT</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/11/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-03-%E4%BC%9A%E8%AF%9D%E5%B1%82%E4%B8%8E%E6%89%A7%E8%A1%8C%E8%B0%83%E5%BA%A6%E6%A8%A1%E5%9E%8B/" rel="prev" title="LiteRT-LM端侧推理教程 · 03-会话层与执行调度模型">
+                  <i class="fa fa-angle-left"></i> LiteRT-LM端侧推理教程 · 03-会话层与执行调度模型
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/12/LiteRT-LM%E7%AB%AF%E4%BE%A7%E6%8E%A8%E7%90%86%E6%95%99%E7%A8%8B-05-KV%E7%8A%B6%E6%80%81%E5%86%85%E5%AD%98%E4%B8%8E%E9%87%8F%E5%8C%96%E5%B8%83%E5%B1%80/" rel="next" title="LiteRT-LM端侧推理教程 · 05-KV状态内存与量化布局">
+                  LiteRT-LM端侧推理教程 · 05-KV状态内存与量化布局 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

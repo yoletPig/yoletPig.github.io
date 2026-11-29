@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：LLM 量化与推理加速教程(README.md) ｜ 前置：03-GPTQ(03-GPTQ.md)、04-AWQ(04-AWQ.md)、18-FlashAttention与SDPA(18-FlashAttention与SDPA.…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="19-低比特推理Kernel-Marlin-EXL3-BitBLAS">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/19-%E4%BD%8E%E6%AF%94%E7%89%B9%E6%8E%A8%E7%90%86Kernel-Marlin-EXL3-BitBLAS/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：LLM 量化与推理加速教程(README.md) ｜ 前置：03-GPTQ(03-GPTQ.md)、04-AWQ(04-AWQ.md)、18-FlashAttention与SDPA(18-FlashAttention与SDPA.…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-09T01:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.775Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="推理加速">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="量化">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/19-%E4%BD%8E%E6%AF%94%E7%89%B9%E6%8E%A8%E7%90%86Kernel-Marlin-EXL3-BitBLAS/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/19-%E4%BD%8E%E6%AF%94%E7%89%B9%E6%8E%A8%E7%90%86Kernel-Marlin-EXL3-BitBLAS/","path":"2026/09/09/19-低比特推理Kernel-Marlin-EXL3-BitBLAS/","title":"19-低比特推理Kernel-Marlin-EXL3-BitBLAS"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>19-低比特推理Kernel-Marlin-EXL3-BitBLAS | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#19-%E4%BD%8E%E6%AF%94%E7%89%B9%E6%8E%A8%E7%90%86-kernelmarlin-exl3-%E4%B8%8E-bitblas%E8%AE%A9-int4-%E4%B8%8D%E4%BB%85%E5%8D%A0%E5%BE%97%E5%B0%91%E8%BF%98%E8%A6%81%E8%B7%91%E5%BE%97%E5%BF%AB"><span class="nav-number">1.</span> <span class="nav-text"> 19 - 低比特推理 Kernel：Marlin、EXL3 与 BitBLAS——让 INT4 不仅&quot;占得少&quot;，还要&quot;跑得快&quot;</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E5%9C%A8%E6%8A%80%E6%9C%AF%E7%89%88%E5%9B%BE%E4%B8%AD%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. 在技术版图中的位置</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. 核心原理</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#21-%E5%8F%8D%E9%87%8F%E5%8C%96%E7%9F%A9%E9%98%B5%E4%B9%98weight-only-kernel-%E5%AE%9E%E9%99%85%E5%9C%A8%E5%81%9A%E4%BB%80%E4%B9%88"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 2.1 反量化矩阵乘：weight-only kernel 实际在做什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#22-%E4%B8%80%E8%8A%82%E7%AE%97%E6%B8%85-rooflinedecode-%E5%B8%A6%E5%AE%BD%E5%8F%97%E9%99%90-vs-prefill-%E7%AE%97%E5%8A%9B%E5%8F%97%E9%99%90"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 2.2 一节算清 roofline：decode 带宽受限 vs prefill 算力受限</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#23-marlin%E7%A6%BB%E7%BA%BF%E9%87%8D%E6%8E%92%E6%8D%A2%E6%9D%A5%E8%BF%90%E8%A1%8C%E6%97%B6%E7%9A%84%E9%AB%98%E6%95%88%E8%AE%BF%E5%AD%98"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 2.3 Marlin：离线重排换来运行时的高效访存</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#24-exl3-exllamav3trellis-%E6%A0%BC%E5%BC%8F-%E7%8B%AC%E7%AB%8B%E5%BC%95%E6%93%8E"><span class="nav-number">1.4.4.</span> <span class="nav-text"> 2.4 EXL3 &#x2F; ExLlamaV3：trellis 格式 + 独立引擎</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#25-bitblas%E9%80%9A%E7%94%A8-tile-codegen-%E8%B7%AF%E7%BA%BF"><span class="nav-number">1.4.5.</span> <span class="nav-text"> 2.5 BitBLAS：通用 tile + codegen 路线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#26-gptqmodel-%E7%9A%84-backend-%E6%9E%9A%E4%B8%BE%E6%8A%8A%E9%9C%80%E6%A0%B8%E5%AE%9E%E6%A0%BC%E5%BC%8F%E5%8F%98%E6%88%90%E6%A0%B8%E6%9F%A5%E6%B8%85%E5%8D%95"><span class="nav-number">1.4.6.</span> <span class="nav-text"> 2.6 GPTQModel 的 BACKEND 枚举：把&quot;需核实格式&quot;变成核查清单</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E6%9C%80%E5%B0%8F%E5%8F%AF%E8%BF%90%E8%A1%8C%E7%A4%BA%E4%BE%8B"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. 最小可运行示例</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#31-kernel-%E5%AF%B9%E6%AF%94%E5%AE%9E%E9%AA%8C%E8%84%9A%E6%9C%AC%E6%9C%AC%E7%AB%A0%E7%81%B5%E9%AD%82"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 3.1 Kernel 对比实验脚本（本章灵魂）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#32-vllm-%E4%BA%A4%E5%8F%89%E9%AA%8C%E8%AF%81%E7%A1%AE%E8%AE%A4%E5%91%BD%E4%B8%AD-marlin-%E5%B9%B6%E6%B5%8B%E7%AB%AF%E5%88%B0%E7%AB%AF"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 3.2 vLLM 交叉验证：确认命中 marlin 并测端到端</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#33-%E5%AE%9E%E9%AA%8C%E8%AE%B0%E5%BD%95%E8%A1%A8%E6%A8%A1%E6%9D%BF%E4%B8%8E%E6%96%87%E7%8C%AE%E6%95%B0%E5%AD%97"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 3.3 实验记录表模板与文献数字</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E5%9C%A8-rtx-4060-ti-16gb-%E4%B8%8A%E7%9A%84%E5%8F%AF%E8%A1%8C%E6%80%A7"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. 在 RTX 4060 Ti 16GB 上的可行性</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E4%B8%8E%E5%9D%91"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. 常见误区与坑</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E4%B8%8E%E5%85%B6%E4%BB%96%E6%96%B9%E6%B3%95%E5%AF%B9%E6%AF%94"><span class="nav-number">1.8.</span> <span class="nav-text"> 6. 与其他方法对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text"> 本篇小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%BB%83%E4%B9%A0"><span class="nav-number">1.10.</span> <span class="nav-text"> 练习</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%82%E8%80%83%E4%B8%8E%E5%87%BA%E5%A4%84"><span class="nav-number">1.11.</span> <span class="nav-text"> 参考与出处</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/19-%E4%BD%8E%E6%AF%94%E7%89%B9%E6%8E%A8%E7%90%86Kernel-Marlin-EXL3-BitBLAS/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="19-低比特推理Kernel-Marlin-EXL3-BitBLAS | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：LLM 量化与推理加速教程(README.md) ｜ 前置：03-GPTQ(03-GPTQ.md)、04-AWQ(04-AWQ.md)、18-FlashAttention与SDPA(18-FlashAttention与SDPA.…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          19-低比特推理Kernel-Marlin-EXL3-BitBLAS
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 09:30:00" itemprop="dateCreated datePublished" datetime="2026-09-09T09:30:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/LLM%E9%87%8F%E5%8C%96%E4%B8%8E%E6%8E%A8%E7%90%86%E5%8A%A0%E9%80%9F/" itemprop="url" rel="index"><span itemprop="name">LLM量化与推理加速</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>6.3k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>23 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：LLM 量化与推理加速教程(README.md) ｜ 前置：03-GPTQ(03-GPTQ.md)、04-AWQ(04-AWQ.md)、18-FlashAttention与SDPA(18-FlashAttention与SDPA.…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="19-低比特推理-kernelmarlin-exl3-与-bitblas让-int4-不仅占得少还要跑得快"><a class="markdownIt-Anchor" href="#19-低比特推理-kernelmarlin-exl3-与-bitblas让-int4-不仅占得少还要跑得快"></a> 19 - 低比特推理 Kernel：Marlin、EXL3 与 BitBLAS——让 INT4 不仅&quot;占得少&quot;，还要&quot;跑得快&quot;</h1>
+<blockquote>
+<p>所属系列：LLM 量化与推理加速教程 ｜ 前置：03-GPTQ、04-AWQ、18-FlashAttention与SDPA ｜ 下一篇：20-vLLM与SGLang服务栈</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((低比特推理 Kernel))</span><br><span class="line">    反量化矩阵乘原理</span><br><span class="line">      解包 qweight 与 scales</span><br><span class="line">      寄存器内反量化到 FP16</span><br><span class="line">      FP16 tensor core 计算</span><br><span class="line">      流水线掩盖反量化开销</span><br><span class="line">    Decode 带宽受限</span><br><span class="line">      算术强度约 4 FLOP每字节</span><br><span class="line">      7B INT4 权重约 3.5 GB</span><br><span class="line">      288 GBs 上限约 80 tok每秒</span><br><span class="line">      Prefill 与大批量才吃算力</span><br><span class="line">    Marlin</span><br><span class="line">      IST-DASLab 手写 kernel</span><br><span class="line">      论文 arXiv 2408.11743</span><br><span class="line">      离线权重重排换连续加载</span><br><span class="line">      128-bit 对齐访存</span><br><span class="line">      组尺寸集合沿用 03 章</span><br><span class="line">      Ada CC 8.9 支持</span><br><span class="line">    EXL3 与 ExLlamaV3</span><br><span class="line">      QTIP 简化变体 trellis 格式</span><br><span class="line">      独立引擎与 TabbyAPI</span><br><span class="line">      KV cache 2至8 bit</span><br><span class="line">      动态批与投机解码</span><br><span class="line">    BitBLAS</span><br><span class="line">      TVM 系 TIR codegen</span><br><span class="line">      Ladder OSDI 2024 基底</span><br><span class="line">      W4A16 与 W4A8 全家桶</span><br><span class="line">      2026-02 已归档</span><br><span class="line">    GPTQModel 多后端</span><br><span class="line">      BACKEND 枚举即核查表</span><br><span class="line">      Marlin Machete Swordfish</span><br><span class="line">      EXL3 与 GGUF 引擎</span><br><span class="line">      五步兼容性核查清单</span><br><span class="line">    性能复现方法论</span><br><span class="line">      固定模型格式条件</span><br><span class="line">      只换 kernel 一个变量</span><br><span class="line">      记录表五要素</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li>讲透 <strong>weight-only 量化的 kernel 到底在做什么</strong>：解包 → 反量化 → FP16 tensor core 计算的流水线，以及为什么 decode batch=1 是带宽受限、prefill 是算力受限（roofline 一节算清）。</li>
+<li>建立<strong>性能复现方法论</strong>：固定模型/量化格式/测试条件，只换 kernel 一个变量，用记录表把差异钉死——本篇起，系列从&quot;算法复现&quot;转入&quot;性能复现&quot;。</li>
+<li>摸清三个 kernel 路线的现状与生态位：<strong>Marlin</strong>（手写优化 + 离线权重重排）、<strong>EXL3</strong>（trellis 格码格式 + 独立引擎）、<strong>BitBLAS</strong>（TVM 系 codegen，已归档）。</li>
+<li>跑通<strong>本章灵魂实验</strong>：同一个 GPTQ-INT4 checkpoint，在 GPTQModel 里以四个不同 kernel 后端跑 decode 吞吐，产出可复用的实验记录表模板。</li>
+<li>会用 GPTQModel 的 <code>BACKEND</code> 枚举做<strong>五步兼容性核查</strong>，把调研报告&quot;框架支持某算法不代表所有后端同时支持&quot;的警告变成操作清单。</li>
+</ol>
+<h2 id="1-在技术版图中的位置"><a class="markdownIt-Anchor" href="#1-在技术版图中的位置"></a> 1. 在技术版图中的位置</h2>
+<p>调研文档 §3.2 的核心论断：<strong>“Marlin 的重要性是让 INT4 权重不仅占用显存少，还可以在兼容 NVIDIA GPU 上有效执行”</strong>，并给出方法论——“应该固定模型、量化格式和测试条件，仅替换推理 Kernel，测量实际性能”。</p>
+<p>这句论断正好接住前 18 章的悬念。02-RTN与显存账 的三分法说&quot;权重变小 ≠ 推理变快&quot;；18-FlashAttention与SDPA 结尾算过：Qwen2.5-7B FP16 权重 15.2 GB ÷ 288 GB/s ≈ 19 TPS 的 decode 上限——出路之一是&quot;把 15.2 GB 变小&quot;，也就是 W4A16。<strong>但把权重量到 4bit 只是改了存储格式，GPU 并不认识 INT4 打包的 <code>qweight</code>——必须有一个 kernel 在运行时把它解开、变回 FP16、再喂给 tensor core</strong>。这个 kernel 写得好不好，决定你能拿到&quot;带宽收益的几成&quot;。03–08 章做的是<strong>算法复现</strong>（能量化），09–17 章是<strong>精度研究</strong>（量化得更好），本章开始<strong>性能复现</strong>（真的变快）。</p>
+<table>
+<thead>
+<tr>
+<th>路线</th>
+<th>代表</th>
+<th>一句话</th>
+<th>在版图的位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>手写优化 kernel</td>
+<td><strong>Marlin</strong></td>
+<td>离线重排权重 + 手写 CUDA，小批量逼近理想 4×</td>
+<td>vLLM/SGLang 的 INT4 默认执行层</td>
+</tr>
+<tr>
+<td>格码格式 + 独立引擎</td>
+<td><strong>EXL3 / ExLlamaV3</strong></td>
+<td>QTIP 简化变体，自带整套推理引擎</td>
+<td>消费卡独立生态，交叉 15-格码量化-QTIP-QuIP-HIGGS</td>
+</tr>
+<tr>
+<td>通用 codegen</td>
+<td><strong>BitBLAS</strong></td>
+<td>TVM 系自动生成混合精度 GEMM</td>
+<td>研究性/全覆盖路线（已归档）</td>
+</tr>
+<tr>
+<td>多后端集成器</td>
+<td><strong>GPTQModel</strong></td>
+<td>一个 checkpoint，枚举式切换 kernel</td>
+<td>本章实验的载体</td>
+</tr>
+</tbody>
+</table>
+<p>调研 §3 表对本行的 4060 Ti 评级是&quot;<strong>高，需核实格式</strong>&quot;——&quot;需核实&quot;三个字就是本章 §2.6 核查清单和 §3 记录表存在的原因。</p>
+<h2 id="2-核心原理"><a class="markdownIt-Anchor" href="#2-核心原理"></a> 2. 核心原理</h2>
+<h3 id="21-反量化矩阵乘weight-only-kernel-实际在做什么"><a class="markdownIt-Anchor" href="#21-反量化矩阵乘weight-only-kernel-实际在做什么"></a> 2.1 反量化矩阵乘：weight-only kernel 实际在做什么</h3>
+<p>W4A16 的一次 GEMM，kernel 内部是四段流水线（以 GPTQ 打包格式为例）：</p>
+<ol>
+<li><strong>解包（unpack）</strong>：权重不是 FP16 数组，而是 <code>qweight</code>（INT32 容器，每个装 8 个 4bit 值）+ <code>scales</code>（每 group_size=128 个输入通道一个 FP16 scale，可能还有 zero point）。先从显存读打包值，用移位/位运算把 4bit 整数拆出来。</li>
+<li><strong>反量化（dequant）</strong>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover accent="true"><mi>w</mi><mo>^</mo></mover><mo>=</mo><mtext>scale</mtext><mo>×</mo><mo stretchy="false">(</mo><mi>q</mi><mo>−</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\hat{w} = \text{scale} \times (q - z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.69444em;vertical-align:0em;"></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.69444em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord">^</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.77777em;vertical-align:-0.08333em;"></span><span class="mord text"><span class="mord">scale</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span>，在<strong>寄存器</strong>里完成，把 INT4 值变回 FP16。</li>
+<li><strong>矩阵乘</strong>：FP16 激活 × FP16 权重，落在 <strong>FP16 tensor core</strong>（MMA 指令）上——注意计算侧仍是 16bit，INT4 从头到尾没有进计算单元。</li>
+<li><strong>流水线并行</strong>：第 3 步的 MMA 在等数据时，第 1、2 步在解下一批——<strong>反量化开销被计算掩盖</strong>。理想情况下，kernel 慢到只剩&quot;从显存读 4bit 权重&quot;这一件事，拿到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mi mathvariant="normal">/</mi><mn>4</mn><mo>=</mo><mn>4</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">16/4 = 4\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mord">6</span><span class="mord">/</span><span class="mord">4</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">×</span></span></span></span> 的带宽收益（group scale 等元数据开销后理论上限 3.87×，Marlin 论文口径）。</li>
+</ol>
+<p>由此得出本章最重要的一条推论：<strong>量化算法（GPTQ/AWQ）决定打包格式与精度，kernel 决定这个格式能跑出带宽上限的几成</strong>。同一个 GPTQ checkpoint，朴素 kernel 与优化 kernel 可以差 4 倍（§3.3 文献数字）。</p>
+<h3 id="22-一节算清-rooflinedecode-带宽受限-vs-prefill-算力受限"><a class="markdownIt-Anchor" href="#22-一节算清-rooflinedecode-带宽受限-vs-prefill-算力受限"></a> 2.2 一节算清 roofline：decode 带宽受限 vs prefill 算力受限</h3>
+<p><strong>decode（batch=1，逐 token 生成）</strong>：每生成一个 token，要把<strong>全部权重读一遍</strong>。以 Qwen2.5-7B（7.6B 参数）为例：</p>
+<ul>
+<li>算术量：一次前向约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>P</mi><mo>=</mo><mn>15.2</mn><mtext> GFLOP</mtext></mrow><annotation encoding="application/x-tex">2P = 15.2\ \text{GFLOP}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">5</span><span class="mord">.</span><span class="mord">2</span><span class="mspace"> </span><span class="mord text"><span class="mord">GFLOP</span></span></span></span></span>；</li>
+<li>读取量：INT4 理论权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.6</mn><mo>×</mo><mn>4</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>≈</mo><mn>3.8</mn><mtext> GB</mtext></mrow><annotation encoding="application/x-tex">7.6 \times 4/8 \approx 3.8\ \text{GB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">7</span><span class="mord">.</span><span class="mord">6</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4</span><span class="mord">/</span><span class="mord">8</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">3</span><span class="mord">.</span><span class="mord">8</span><span class="mspace"> </span><span class="mord text"><span class="mord">GB</span></span></span></span></span>（02 章 公式；按 02 章十进制表口径 7B 记 3.5 GB），短上下文 KV 可忽略；</li>
+<li><strong>算术强度</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>15.2</mn><mi mathvariant="normal">/</mi><mn>3.8</mn><mo>≈</mo><mn>4</mn><mtext> FLOP/byte</mtext></mrow><annotation encoding="application/x-tex">= 15.2 / 3.8 \approx 4\ \text{FLOP/byte}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mord">5</span><span class="mord">.</span><span class="mord">2</span><span class="mord">/</span><span class="mord">3</span><span class="mord">.</span><span class="mord">8</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4</span><span class="mspace"> </span><span class="mord text"><span class="mord">FLOP/byte</span></span></span></span></span>；</li>
+<li>4060 Ti 的&quot;机器平衡点&quot; <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>22</mn><mtext> TFLOPS</mtext><mo>÷</mo><mn>288</mn><mtext> GB/s</mtext><mo>≈</mo><mn>76</mn><mtext> FLOP/byte</mtext></mrow><annotation encoding="application/x-tex">\approx 22\ \text{TFLOPS} \div 288\ \text{GB/s} \approx 76\ \text{FLOP/byte}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.48312em;vertical-align:0em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.76666em;vertical-align:-0.08333em;"></span><span class="mord">2</span><span class="mord">2</span><span class="mspace"> </span><span class="mord text"><span class="mord">TFLOPS</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">÷</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mord">8</span><span class="mord">8</span><span class="mspace"> </span><span class="mord text"><span class="mord">GB/s</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">7</span><span class="mord">6</span><span class="mspace"> </span><span class="mord text"><span class="mord">FLOP/byte</span></span></span></span></span>（FP32 口径，公开规格；FP16 tensor core 更高）。</li>
+</ul>
+<p><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>≪</mo><mn>76</mn></mrow><annotation encoding="application/x-tex">4 \ll 76</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68354em;vertical-align:-0.0391em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≪</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">7</span><span class="mord">6</span></span></span></span>——<strong>深度带宽受限</strong>。decode 吞吐上限 = 带宽 ÷ 权重读取量：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>288</mn><mi mathvariant="normal">/</mi><mn>3.5</mn><mo>≈</mo><mn>82</mn><mtext> tok/s</mtext></mrow><annotation encoding="application/x-tex">288/3.5 \approx 82\ \text{tok/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mord">8</span><span class="mord">8</span><span class="mord">/</span><span class="mord">3</span><span class="mord">.</span><span class="mord">5</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8</span><span class="mord">2</span><span class="mspace"> </span><span class="mord text"><span class="mord">tok/s</span></span></span></span></span>，按实际 checkpoint 权重（含 scales/zp/未量化的 lm_head 与 embedding，约 4–4.5 GB，经验口径）折算约 <strong>65–72 tok/s</strong>。本系列统一记为&quot;<strong>~80 tok/s @7B INT4 batch=1，推断口径，非实测</strong>&quot;。kernel 的全部使命：把这条带宽上限<strong>吃满</strong>。</p>
+<p><strong>prefill（一次算整段 prompt）</strong>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">S</span></span></span></span> 个 token 的激活并行流过权重，权重读取被摊薄 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">S</span></span></span></span> 倍，算术强度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>4</mn><mo>×</mo><mi>S</mi></mrow><annotation encoding="application/x-tex">\approx 4 \times S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.48312em;vertical-align:0em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">S</span></span></span></span>。<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>&gt;</mo><mn>100</mn></mrow><annotation encoding="application/x-tex">S &gt; 100</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72243em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">0</span><span class="mord">0</span></span></span></span> 后轻松越过平衡点——<strong>算力受限</strong>。此时省带宽没用了，拼的是 GEMM 的 tensor core 利用率，而 INT4 并不省算力（激活和计算都是 FP16）。这就是&quot;kernel 好坏在 prefill/大批量才拉开&quot;的硬件根源，也解释了 Marlin 论文里 batch=128 时加速回落到 1.5× 的现象（A10 口径）。</p>
+<p><strong>一句话分工</strong>：18 章的 FlashAttention 管的是 attention 里的中间激活读写；本章 kernel 管的是 Linear 层的权重读取——decode 时后者占大头。</p>
+<h3 id="23-marlin离线重排换来运行时的高效访存"><a class="markdownIt-Anchor" href="#23-marlin离线重排换来运行时的高效访存"></a> 2.3 Marlin：离线重排换来运行时的高效访存</h3>
+<p><strong>档案（2026-11 实抓 <a target="_blank" rel="noopener" href="https://github.com/IST-DASLab/marlin">IST-DASLab/marlin</a>）</strong>：Apache-2.0，14 commits 的论文复现仓库；论文 <em>MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models</em>，Frantar 等，COLM 2024，<strong>arXiv 2408.11743</strong>（注意：本系列 01/03 章旧口径写作 arXiv 2402.14460，经实抓该号现为无关论文，已纠正）。要求 <strong>compute capability ≥ 8.0（Ampere/Ada）</strong>、CUDA ≥ 11.8、torch ≥ 2.0——<strong>纠正&quot;论文称 Pascal+ 可用&quot;的说法：那是 Marlin 原始仓库不支持的范围</strong>（vLLM 的 GPTQ 量化方法 <code>get_min_capability</code> 声明到 60，但其 Marlin 分支仍按 SM80+ 走；Ada 8.9 两侧都在支持内）。</p>
+<p>Marlin 是 FP16×INT4 混合精度线性 kernel，三个核心设计：</p>
+<ol>
+<li><strong>按线程组重排权重（offline repack）</strong>：加载时把 GPTQ 打包格式一次性重排为 kernel 友好布局——论文口径：16×64 tile 重排 + INT32 容器内 4bit 值按 <code>64207531</code> 交错，换来运行时 <strong>128-bit 对齐的连续访存</strong>（warp 级向量加载一次到位）。<strong>代价全部转移到离线</strong>：这就是 vLLM 加载 GPTQ checkpoint 时日志里 “Repacking” 阶段在做的事。</li>
+<li><strong>混合 FP16 执行</strong>：激活全程 FP16，反量化在寄存器内、与 MMA 流水线并行，INT4 不进计算单元（§2.1 原理的直接实现）。</li>
+<li><strong>batch 维度适配</strong>：循环顺序针对小批量重排，让 batch=1–32 的&quot;权重广播型&quot;GEMM 也能打满带宽——论文结果：A10 上对 FP16 优化 kernel <strong>约 3.9×</strong>（batch 16–32 内保持，理想值 3.87×），batch=128 回落至 <strong>1.5×</strong>；端到端 vLLM Llama-2-7B A10 <strong>2.8×</strong> @batch16；A6000 serving TPOT <strong>约 2.8×</strong>；A100 Llama-2-70B 2 卡分片 batch=1 <strong>2.55×</strong>（均论文口径）。</li>
+</ol>
+<p><strong>支持范围（沿用 03/04 章实抓口径）</strong>：GPTQ/AWQ 两种 checkpoint 布局，group size 集合为 vLLM 源码 <code>MARLIN_SUPPORTED_GROUP_SIZES = [-1, 32, 64, 128]</code>，act-order（desc_act）支持；g128 是论文与官方导出（<code>checkpoint.marlin.g128</code>）的基准配置。vLLM 量化文档（2026-11 实抓）将 <strong>Marlin（GPTQ/AWQ/FP8/FP4）在 Ada 标记为支持</strong>，且 GPTQ/AWQ checkpoint 在 Ada 上自动 repack 进 <code>gptq_marlin</code>/<code>awq_marlin</code>——4060 Ti 开箱即用。精度锚点（论文口径）：Llama-2-7B 4bit g128 Wiki2 ppl 5.27 vs FP16 5.12、MMLU 40.07 vs 41.80。</p>
+<h3 id="24-exl3-exllamav3trellis-格式-独立引擎"><a class="markdownIt-Anchor" href="#24-exl3-exllamav3trellis-格式-独立引擎"></a> 2.4 EXL3 / ExLlamaV3：trellis 格式 + 独立引擎</h3>
+<p><strong>档案（2026-11 实抓 <a target="_blank" rel="noopener" href="https://github.com/turboderp-org/exllamav3">turboderp-org/exllamav3</a>）</strong>：MIT，约 1.8k stars，“an optimized quantization and inference library for running LLMs locally on modern consumer GPUs”；要求 torch ≥ 2.6.0、CUDA ≥ 12.4（Windows 需 triton-windows）。</p>
+<ul>
+<li><strong>EXL3 格式 = QTIP 的简化变体</strong>（README 原句 “a streamlined variant of QTIP from Cornell RelaxML”）。回到 15 章 的谱系：QTIP 基于 QuIP#，用 <strong>trellis 格码</strong>（码字约束在格点/状态机结构上）把&quot;每权重 3–4bit&quot;的信息量装进极小的查找表。EXL3 继承这一数学内核，换取消费卡可用的工程化：Hessian 现场计算 + <strong>融合 Viterbi kernel</strong>，<code>convert.py -b &lt;bpw&gt;</code> 一步转出任意目标码率 checkpoint（GPTQModel README 口径 “variable-rate, mixed-tier”），小模型几分钟、70B 级数小时。</li>
+<li><strong>引擎能力（README 实抓）</strong>：连续生成、<strong>动态 batching</strong>、<strong>投机解码</strong>、多模态、TP/EP、CPU offload（AVX2/AVX512），以及 <strong>2–8 bit KV cache 量化</strong>——KV 量化是它对长上下文的独有卖点（完整账见 21-KVCache量化）。</li>
+<li><strong>生态位：独立引擎为主</strong>。推荐服务面是 TabbyAPI（OpenAI 兼容 server），另有 Transformers 插件。<strong>vLLM 量化支持矩阵没有 EXL3 行、SGLang 量化文档未收录 EXL3（均 2026-11 实抓）</strong>——EXL3 checkpoint 不能被 vLLM/SGLang 直接加载；GPTQModel 提供 <code>EXL3_EXLLAMA_V3</code>/<code>EXL3_TORCH</code> 等后端桥接（源码枚举实抓）。选 EXL3 = 选&quot;独立引擎路线&quot;，与第 20 章的服务栈平行。</li>
+</ul>
+<h3 id="25-bitblas通用-tile-codegen-路线"><a class="markdownIt-Anchor" href="#25-bitblas通用-tile-codegen-路线"></a> 2.5 BitBLAS：通用 tile + codegen 路线</h3>
+<p><strong>档案（2026-11 实抓 <a target="_blank" rel="noopener" href="https://github.com/microsoft/BitBLAS">microsoft/BitBLAS</a>）</strong>：MIT，约 772 stars，<strong>2026-02-24 已归档为只读</strong>——本节结论之一：研究性路线可读，新部署慎入。</p>
+<ul>
+<li><strong>一句话基底</strong>：TVM 系代码生成——基于 OSDI’24 的 <em>Ladder</em> 论文（hardware-aware tensor transformation），以 TIR Script DSL 描述算子，用 Auto-Tensorization 为每种「权重格式 × 激活格式 × 硬件」组合<strong>自动生成</strong> kernel。与 Marlin 的对照即&quot;<strong>通用 codegen vs 手写 CUDA</strong>&quot;：覆盖面广（W4A16 的 UINT4/INT4/INT2/INT1/INT8/FP8/NF4 权重 × FP16/BF16 激活、INT8 激活 × INT4/2/1 权重的 W4A8、SM89 上的 FP8×FP8、BitNet 的 W2A8），但单点峰值调优不及手写 kernel。</li>
+<li><strong>硬件</strong>：README 测试平台为 V100（SM70）/A100（SM80）/A6000（SM86）/RTX 4090（<strong>SM89</strong>）——4060 Ti 同属 Ada 8.9，在覆盖范围内（推断：以 4090 为代表实测，未见单独列出 4060 Ti）。</li>
+<li><strong>集成</strong>：README 声明对接 PyTorch、GPTQModel、AutoGPTQ、vLLM 与 BitNet-b1.58；GPTQModel 现存 <code>GPTQ_BITBLAS</code>/<code>AWQ_BITBLAS</code> 后端枚举（实抓）。</li>
+</ul>
+<h3 id="26-gptqmodel-的-backend-枚举把需核实格式变成核查清单"><a class="markdownIt-Anchor" href="#26-gptqmodel-的-backend-枚举把需核实格式变成核查清单"></a> 2.6 GPTQModel 的 BACKEND 枚举：把&quot;需核实格式&quot;变成核查清单</h3>
+<p><strong>（2026-11 实抓 <a target="_blank" rel="noopener" href="https://github.com/ModelCloud/GPTQModel">ModelCloud/GPTQModel</a> 源码 <code>gptqmodel/utils/backend.py</code>）</strong>：GPTQModel（Apache-2.0，约 1.3k stars，v7.11.0）把&quot;同一个 checkpoint 换不同 kernel&quot;做成了枚举。与本章相关的条目：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">BACKEND</span>(<span class="built_in">str</span>, Enum):</span><br><span class="line">    AUTO = <span class="string">&quot;auto&quot;</span>                <span class="comment"># 按量化配置自动选最优本地 kernel</span></span><br><span class="line">    GPTQ_TORCH / GPTQ_TRITON     <span class="comment"># 朴素/融合 PyTorch、Triton 通用 kernel</span></span><br><span class="line">    MARLIN = <span class="string">&quot;marlin&quot;</span>            <span class="comment"># Marlin（一个后端按 checkpoint 格式分出 GPTQ/AWQ 实现）</span></span><br><span class="line">    MACHETE = <span class="string">&quot;machete&quot;</span>          <span class="comment"># CUTLASS 基底，面向 Hopper（SM90+）</span></span><br><span class="line">    SWORDFISH = <span class="string">&quot;swordfish&quot;</span>      <span class="comment"># Blackwell（SM100/110）W4A16/W8A16</span></span><br><span class="line">    GPTQ_EXLLAMA_V2 / AWQ_EXLLAMA_V2   <span class="comment"># ExLlamaV2 系列 kernel（batch&gt;1 优化）</span></span><br><span class="line">    GPTQ_BITBLAS / AWQ_BITBLAS   <span class="comment"># BitBLAS AOT 编译 kernel</span></span><br><span class="line">    EXL3_EXLLAMA_V3 / EXL3_TORCH / EXLLAMA_V3   <span class="comment"># EXL3 引擎桥接</span></span><br><span class="line">    GGUF_TORCH / GGUF_TRITON / GGUF_CPP_CPU / GGUF_CPP_CUDA  <span class="comment"># GGUF 引擎</span></span><br><span class="line">    AWQ_GEMM / AWQ_GEMV / ...    <span class="comment"># AWQ 原始 kernel 家族</span></span><br></pre></td></tr></table></figure>
+<p>调研 §6.2 的警告——“框架支持某算法不代表所有后端、Kernel、模型架构都同时支持”——展开成<strong>五步核查清单</strong>，动手前每步落一个证据：</p>
+<ol>
+<li><strong>算法</strong>：checkpoint 的 <code>quantize_config.json</code>（bits/group_size/desc_act/sym）。</li>
+<li><strong>kernel</strong>：目标框架的后端枚举/文档（如上面的 BACKEND、vLLM 量化矩阵）确认支持该格式。</li>
+<li><strong>模型架构</strong>：支持表里是否有你的模型家族（Qwen2/Mistral/…），MoE 与多模态另查。</li>
+<li><strong>硬件</strong>：kernel 的 CC 门槛（Marlin ≥ 8.0；Machete SM90+ 与 Swordfish SM100+ 与 4060 Ti <strong>无关</strong>，别选错）。</li>
+<li><strong>参数兼容</strong>：group size 是否在支持集合、desc_act 是否可用、KV head 数是否被 attention kernel 覆盖。</li>
+</ol>
+<h2 id="3-最小可运行示例"><a class="markdownIt-Anchor" href="#3-最小可运行示例"></a> 3. 最小可运行示例</h2>
+<h3 id="31-kernel-对比实验脚本本章灵魂"><a class="markdownIt-Anchor" href="#31-kernel-对比实验脚本本章灵魂"></a> 3.1 Kernel 对比实验脚本（本章灵魂）</h3>
+<p>按 §2.6 清单核查后，用 GPTQModel 对<strong>同一个 checkpoint</strong> 换四个 kernel 后端跑 decode 吞吐——&quot;固定变量只换 kernel&quot;的最小实现：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># kernel_bench.py — 固定模型/格式/条件，只换 kernel（GPTQModel 四后端）</span></span><br><span class="line"><span class="comment"># 依赖：pip install gptqmodel torch  （版本对齐官方 README，2026-11 口径）</span></span><br><span class="line"><span class="keyword">import</span> json, time, torch</span><br><span class="line"><span class="keyword">from</span> gptqmodel <span class="keyword">import</span> GPTQModel, BACKEND</span><br><span class="line"></span><br><span class="line">MODEL = <span class="string">&quot;Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4&quot;</span>     <span class="comment"># HF 官方 GPTQ-Int4：4bit g128 sym</span></span><br><span class="line">N_PROMPTS, NEW_TOKENS = <span class="number">16</span>, <span class="number">128</span>                  <span class="comment"># 固定负载：16 条 × 128 新 token</span></span><br><span class="line">PROMPTS = [<span class="string">&quot;用一句话解释 weight-only 量化。&quot;</span>] * N_PROMPTS</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">bench</span>(<span class="params">backend</span>):</span><br><span class="line">    torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()</span><br><span class="line">    model = GPTQModel.load(MODEL, backend=backend)</span><br><span class="line">    model.generate(PROMPTS[<span class="number">0</span>], max_new_tokens=<span class="number">8</span>)      <span class="comment"># 预热（含 Marlin 加载期 repack）</span></span><br><span class="line">    torch.cuda.synchronize(); t0 = time.perf_counter()</span><br><span class="line">    <span class="keyword">for</span> p <span class="keyword">in</span> PROMPTS:</span><br><span class="line">        model.generate(p, max_new_tokens=NEW_TOKENS)  <span class="comment"># batch=1 串行，decode 为主</span></span><br><span class="line">    torch.cuda.synchronize(); dt = time.perf_counter() - t0</span><br><span class="line">    row = &#123;<span class="string">&quot;backend&quot;</span>: backend.value,</span><br><span class="line">           <span class="string">&quot;agg_tps&quot;</span>: <span class="built_in">round</span>(N_PROMPTS * NEW_TOKENS / dt, <span class="number">1</span>),</span><br><span class="line">           <span class="string">&quot;vram_gib&quot;</span>: <span class="built_in">round</span>(torch.cuda.max_memory_allocated() / <span class="number">2</span>**<span class="number">30</span>, <span class="number">2</span>)&#125;</span><br><span class="line">    <span class="built_in">print</span>(json.dumps(row)); <span class="keyword">return</span> row</span><br><span class="line"></span><br><span class="line">rows = [bench(b) <span class="keyword">for</span> b <span class="keyword">in</span> (BACKEND.GPTQ_TORCH, BACKEND.GPTQ_TRITON,</span><br><span class="line">                           BACKEND.MARLIN, BACKEND.GPTQ_EXLLAMA_V2)]</span><br><span class="line">json.dump(rows, <span class="built_in">open</span>(<span class="string">&quot;kernel_bench.json&quot;</span>, <span class="string">&quot;w&quot;</span>), indent=<span class="number">2</span>)</span><br></pre></td></tr></table></figure>
+<p>脚本纪律（对应 27-评测与Benchmark方法论）：同卡同负载同测温窗口，逐后端记录 TPS 与峰值显存；预热一次再计时；每个后端跑 3 轮取中位数（练习 1）。预期方向（推断口径）：<code>GPTQ_TORCH</code> 明显垫底 → Triton/ExLlamaV2 居中 → <code>MARLIN</code> 贴近 §2.2 的带宽上限；若 MARLIN 未显著领先，先查组尺寸与 desc_act 是否落在支持集合（§2.6 第 5 步），再查是否被温控降频（见 §5.7）。</p>
+<h3 id="32-vllm-交叉验证确认命中-marlin-并测端到端"><a class="markdownIt-Anchor" href="#32-vllm-交叉验证确认命中-marlin-并测端到端"></a> 3.2 vLLM 交叉验证：确认命中 marlin 并测端到端</h3>
+<p>vLLM 在 Ada 上会把 GPTQ/AWQ checkpoint 自动 repack 进 Marlin（§2.3），因此 <strong>kernel 间横向对比要在 GPTQModel 里做</strong>（vLLM 侧无法在同一引擎内换成朴素 GPTQ kernel）；vLLM 的角色是<strong>端到端交叉验证</strong>——确认&quot;优化 kernel + 服务栈&quot;叠加后的真实水平，并与第 20 章的无缝衔接：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">uv venv --python 3.12 --seed --managed-python &amp;&amp; <span class="built_in">source</span> .venv/bin/activate</span><br><span class="line">uv pip install vllm --torch-backend=auto &amp;&amp; vllm download-kernels   <span class="comment"># 安装命令，2026-11 文档实抓</span></span><br><span class="line"></span><br><span class="line">vllm serve Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4 --max-model-len 8192</span><br><span class="line"><span class="comment"># 启动日志关注两点：Repacking gptq weights ...（Marlin 重排）与命中的 kernel 名</span></span><br><span class="line"></span><br><span class="line">vllm bench serve --backend openai-chat --model Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4 \</span><br><span class="line">  --dataset-name sharegpt --num-prompts 100 --request-rate 5      <span class="comment"># 在线压测，文档口径</span></span><br></pre></td></tr></table></figure>
+<p>vLLM 仓库内另有单 kernel 微基准 <code>benchmarks/kernels/benchmark_marlin.py</code>（实抓其路径），可在不加载完整模型的条件下直接测 Marlin GEMM 本体——kernel 层与端到端两层证据互相对照。</p>
+<h3 id="33-实验记录表模板与文献数字"><a class="markdownIt-Anchor" href="#33-实验记录表模板与文献数字"></a> 3.3 实验记录表模板与文献数字</h3>
+<p><strong>记录表模板</strong>（每次&quot;只换一个变量&quot;的实验必填）：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>示例</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>模型与 commit</td>
+<td>Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4 @ e9c932a</td>
+<td>固定模型</td>
+</tr>
+<tr>
+<td>量化格式</td>
+<td>GPTQ 4bit g128 sym desc_act=False</td>
+<td><code>quantize_config.json</code> 原文</td>
+</tr>
+<tr>
+<td>kernel/后端</td>
+<td>MARLIN</td>
+<td><strong>唯一变量</strong></td>
+</tr>
+<tr>
+<td>框架与版本</td>
+<td>GPTQModel 7.11.0 / vLLM 版本号</td>
+<td>环境复现键</td>
+</tr>
+<tr>
+<td>负载</td>
+<td>16×128 tok，batch=1</td>
+<td>固定条件</td>
+</tr>
+<tr>
+<td>agg TPS / TTFT / 峰值 VRAM</td>
+<td>待填</td>
+<td>指标三件套</td>
+</tr>
+<tr>
+<td>日期与温度</td>
+<td>待填</td>
+<td>排除降频干扰</td>
+</tr>
+</tbody>
+</table>
+<p><strong>文献数字示例</strong>（都是&quot;固定模型只换 kernel&quot;的公开口径，4060 Ti 上请以自测为准）：</p>
+<table>
+<thead>
+<tr>
+<th>对比</th>
+<th>条件</th>
+<th>结果</th>
+<th>口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Marlin vs FP16 优化 kernel</td>
+<td>A10，batch 16–32</td>
+<td><strong>~3.9×</strong>（理想 3.87×），batch=128 回落 1.5×</td>
+<td>Marlin 论文</td>
+</tr>
+<tr>
+<td>Marlin vs FP16（端到端）</td>
+<td>A10 vLLM Llama-2-7B @batch16</td>
+<td><strong>2.8×</strong>；A6000 TPOT ~2.8×</td>
+<td>Marlin 论文</td>
+</tr>
+<tr>
+<td>Marlin vs FP16（70B, bs=1）</td>
+<td>A100×2 分片</td>
+<td>2.55×</td>
+<td>Marlin 论文</td>
+</tr>
+<tr>
+<td>朴素 dequant vs 优化 kernel 同卡同模型</td>
+<td>RTX 4090，7B 3bit，bs=1：NF4 31 / Marlin 133 / QTIP 155 / FLUTE 173 / FP16 57 tok/s</td>
+<td><strong>kernel 间差 4–5×</strong></td>
+<td>HIGGS/FLUTE 论文表（15 章 引用）</td>
+</tr>
+<tr>
+<td>Marlin 精度代价</td>
+<td>Llama-2-7B 4bit g128</td>
+<td>Wiki2 5.27 vs 5.12；MMLU 40.07 vs 41.80</td>
+<td>Marlin 论文</td>
+</tr>
+</tbody>
+</table>
+<p>注意第四行：<strong>&quot;INT4 checkpoint 直接 = INT4 速度&quot;的幻觉在文献里有 4 倍的缺口</strong>——这正是本章存在的理由。</p>
+<h2 id="4-在-rtx-4060-ti-16gb-上的可行性"><a class="markdownIt-Anchor" href="#4-在-rtx-4060-ti-16gb-上的可行性"></a> 4. 在 RTX 4060 Ti 16GB 上的可行性</h2>
+<p><strong>评级：A</strong>（系列 README 口径；调研 §4.4 未单列 Marlin）。理由：GPTQ/AWQ + Marlin 全链路对 Ada 一等公民支持（vLLM 矩阵实抓 ✅），7B INT4 权重 ~4.5 GB 显存宽裕，GPTQModel 多后端单卡可跑。</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>数值</th>
+<th>口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>decode batch=1 上限（7B INT4）</td>
+<td>288 GB/s ÷ 3.5 GB ≈ <strong>82 tok/s</strong>；实checkpoint 折算 65–72</td>
+<td><strong>推断</strong>（roofline，§2.2；未实测）</td>
+</tr>
+<tr>
+<td>kernel 间差距的可能区间</td>
+<td>朴素 kernel 拿上限的 1/4–1/2，Marlin 类逼近上限</td>
+<td>文献+推断</td>
+</tr>
+<tr>
+<td>prefill / 大批量</td>
+<td>算力受限（AI ≈ 4×S），INT4 不省算力，差距收窄</td>
+<td>推断</td>
+</tr>
+<tr>
+<td>Marlin 在 CC 8.9</td>
+<td>原生支持（仓库 CC ≥ 8.0；vLLM Ada 矩阵 ✅）</td>
+<td>实抓</td>
+</tr>
+<tr>
+<td>EXL3 路线</td>
+<td>torch ≥ 2.6 + CUDA ≥ 12.4，WSL2 需 12.4+ 驱动侧支持</td>
+<td>实抓（README）</td>
+</tr>
+<tr>
+<td>BitBLAS 路线</td>
+<td>SM89 在测试列表内，但仓库已归档</td>
+<td>实抓</td>
+</tr>
+</tbody>
+</table>
+<p>三条落地建议：</p>
+<ol>
+<li><strong>batch=1 场景别期待奇迹</strong>：任何能打满带宽的 kernel（Marlin、ExLlamaV2 系、llama.cpp CUDA）在 batch=1 都会向同一物理上限收敛，彼此差距是百分之几十量级（经验口径）——优化 kernel 的最大价值是<strong>别掉到朴素 kernel 的 1/4</strong>，以及批量上升时守住收益。</li>
+<li><strong>要吞吐请上批量</strong>：16 路并发时权重读取被摊薄 16 倍，同样的带宽上限以&quot;聚合 token 数&quot;兑现——这是第 20 章服务栈的舞台。</li>
+<li><strong>性能复现从此成为系列纪律</strong>：任何&quot;某量化更快&quot;的结论必须回到 §3.3 记录表——固定模型 commit、格式、负载，只换一个变量。</li>
+</ol>
+<h2 id="5-常见误区与坑"><a class="markdownIt-Anchor" href="#5-常见误区与坑"></a> 5. 常见误区与坑</h2>
+<ol>
+<li><strong>“下了 INT4 checkpoint 就是 INT4 速度”</strong>。checkpoint 只是数据格式，执行它的 kernel 才决定速度——同卡同模型下朴素 kernel 与 Marlin 类差 4–5×（§3.3 第四行文献口径）。01 章 的存储/计算/Kernel 三层区分就是为此立的。</li>
+<li><strong>“Marlin 只对大 batch 才快，batch=1 没用”</strong>。方向恰好相反：Marlin 的设计目标是<strong>小批量保持近理想 4×</strong>（论文：batch 16–32 内 ~3.9×，此前 kernel 在 1–2 token 就衰减）；真正回落的是 batch≥128 的算力受限区（1.5×）。batch=1 时它与成熟的 dequant-FP16 kernel（ExLlamaV2 等）差距收窄——此时&quot;快多少&quot;是实测问题，不是立场问题。</li>
+<li><strong>“EXL3 可以喂给 vLLM”</strong>。不能直接加载：vLLM 量化矩阵无 EXL3 行、SGLang 文档未收录（实抓）。进 vLLM/SGLang 生态请用 GPTQ/AWQ；要 EXL3 就接受独立引擎（exllamav3/TabbyAPI）或 GPTQModel 的 EXL3 后端。</li>
+<li><strong>“Marlin 是一种新的量化算法/格式”</strong>。不是。它是<strong>执行层</strong>：checkpoint 仍是 GPTQ/AWQ 打包，repack 发生在加载期内存里，算法与精度不变（离线预重排出的 <code>.marlin</code> 文件只是仓库提供的可选缓存形式）。</li>
+<li><strong>把 Hopper/Blackwell 后端当 4060 Ti 的候选</strong>。GPTQModel 的 <code>MACHETE</code>（SM90+）与 <code>SWORDFISH</code>（SM100/110）在你的卡上根本不可选；vLLM 矩阵里 W4A8 INT8 在 Ada 也不支持（05 章口径）。核查清单第 4 步就是防这个。</li>
+<li><strong>BitBLAS 当活跃依赖引入</strong>。仓库 2026-02-24 归档只读（实抓）——引用与学习 OK，作为新项目核心依赖要三思。</li>
+<li><strong>测出来&quot;Marlin 不快&quot;先查三件事</strong>：组尺寸/desc_act 落在支持集合了吗（<code>MARLIN_SUPPORTED_GROUP_SIZES</code>）；是不是与其他进程分带宽（WSL2 下浏览器/桌面占显存与带宽）；卡是否温控降频（消费卡长时间满载降 base clock，带宽随之缩水——Marlin README 也提醒了 ECC/时钟类环境因素影响 10–15%）。先排除环境，再下 kernel 结论。</li>
+</ol>
+<h2 id="6-与其他方法对比"><a class="markdownIt-Anchor" href="#6-与其他方法对比"></a> 6. 与其他方法对比</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th><strong>Marlin</strong></th>
+<th><strong>ExLlamaV3（EXL3）</strong></th>
+<th><strong>BitBLAS</strong></th>
+<th><strong>llama.cpp（GGUF）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>定位</td>
+<td>手写 FP16×INT4 GEMM kernel</td>
+<td>量化格式 + 完整推理引擎/库</td>
+<td>混合精度 GEMM codegen 库</td>
+<td>CPU/GPU 通用端侧运行时</td>
+</tr>
+<tr>
+<td>格式</td>
+<td>GPTQ/AWQ 打包（W4A16）</td>
+<td>EXL3 trellis 格码，variable-rate</td>
+<td>INT1/2/4/8、FP8、NF4 × FP16/BF16/INT8</td>
+<td>GGUF K-quants/I-quants（25 章）</td>
+</tr>
+<tr>
+<td>kernel 路线</td>
+<td>手写 CUDA + 离线重排</td>
+<td>自研 CUDA/Triton（QTIP 简化版）</td>
+<td>TVM TIR 自动生成</td>
+<td>自研（…/C++进阶/03-SIMD与向量化.md 的 CPU 侧对应）</td>
+</tr>
+<tr>
+<td>硬件门槛</td>
+<td>CC ≥ 8.0（Ada 在列）</td>
+<td>torch 2.6 + CUDA 12.4，消费卡导向</td>
+<td>SM70–SM89（4090 代表）</td>
+<td>CPU 即可，GPU 可选</td>
+</tr>
+<tr>
+<td>批量/服务</td>
+<td>随 vLLM/SGLang 上批量</td>
+<td>动态 batching、TP/EP、投机解码</td>
+<td>单 GEMM 为主</td>
+<td>server 较朴素，端侧为主</td>
+</tr>
+<tr>
+<td>KV cache 量化</td>
+<td>不归它管</td>
+<td><strong>2–8 bit 原生</strong>（21 章）</td>
+<td>不归它管</td>
+<td>有（视格式）</td>
+</tr>
+<tr>
+<td>生态位</td>
+<td>vLLM/SGLang INT4 默认执行层</td>
+<td>独立引擎 + TabbyAPI + Transformers 插件</td>
+<td>已归档；GPTQModel 后端保留</td>
+<td>端侧事实标准</td>
+</tr>
+<tr>
+<td>4060 Ti 适配</td>
+<td><strong>A，开箱即用</strong></td>
+<td>A（装环境门槛略高）</td>
+<td>B（归档风险）</td>
+<td>A（25 章）</td>
+</tr>
+</tbody>
+</table>
+<p>一句话选型：<strong>进 vLLM/SGLang 服务栈 → GPTQ/AWQ + Marlin；要 2–4bit 高压缩与长上下文 KV 量化的独立引擎 → EXL3；研究&quot;codegen 能不能替代手写&quot; → 读 BitBLAS/Ladder；端侧与 CPU → llama.cpp</strong>。kernel 的数学与性能工程底层（解包/访存/流水线）在 …/C<ins>进阶/06-性能工程与代码优化.md 与 …/C</ins>进阶/03-SIMD与向量化.md 有 CPU 侧的同构训练。</p>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li>weight-only kernel = 解包 → 寄存器反量化 → FP16 tensor core，三段流水线互相掩盖；<strong>算法决定格式，kernel 决定带宽上限的兑现率</strong>。</li>
+<li>decode batch=1 深度带宽受限（AI ≈ 4 FLOP/byte ≪ 平衡点 76），7B INT4 上限 ~80 tok/s（推断）；prefill/大批量算力受限，kernel 差距在那里拉开。</li>
+<li><strong>Marlin</strong>（arXiv 2408.11743，CC ≥ 8.0）：离线重排 + 混合 FP16 + batch 适配，A10 ~3.9×（bs 16–32）、端到端 2.8×；vLLM/SGLang 生态的 INT4 默认执行层，Ada 开箱即用。<strong>EXL3</strong>：QTIP 简化变体 + 独立引擎 + 2–8bit KV 量化，vLLM/SGLang 不能直接加载。<strong>BitBLAS</strong>：TVM 系 codegen，覆盖广但 2026-02 已归档。</li>
+<li>本章方法论：<strong>固定模型/格式/条件，只换 kernel</strong>；GPTQModel <code>BACKEND</code> 枚举是现成的实验开关，五步核查清单 + 记录表模板是产出结论的格式。</li>
+</ul>
+<h2 id="练习"><a class="markdownIt-Anchor" href="#练习"></a> 练习</h2>
+<ol>
+<li>给 §3.1 脚本补上&quot;每后端 3 轮取中位数 + TTFT 记录&quot;，在 4060 Ti 上填出你的第一张 §3.3 记录表（模型用 Qwen2.5-7B-Instruct-GPTQ-Int4），并与 roofline 上限 82 tok/s 相除，算出每个 kernel 的&quot;带宽兑现率&quot;。</li>
+<li>用 vLLM <code>benchmarks/kernels/benchmark_marlin.py</code> 直接测 Marlin GEMM 本体（构造 M=1 与 M=16 两档），对照端到端 TPS 差异，解释&quot;kernel 微基准与端到端为什么不等价&quot;（提示：attention、采样、调度都在端到端里）。</li>
+<li>检查 Qwen2.5-7B-Instruct-GPTQ-Int4 的 <code>quantize_config.json</code>，逐条过 §2.6 五步清单，写出每个证据的来源（config 字段/文档行/源码枚举）。</li>
+<li>把同一 checkpoint 分别用 <code>BACKEND.GPTQ_TORCH</code> 与 <code>BACKEND.MARLIN</code> 各测一次 prefill（256 token prompt，max_new_tokens=1），验证&quot;prefill 是算力受限、kernel 差距收窄&quot;的推断是否成立。</li>
+<li>读 …/论文解读/06-vLLM-PagedAttention/解读报告.md §7 与本章 §2.3：Marlin repack 发生在 vLLM 加载流程的哪一步？它为什么不影响 PagedAttention 的正确性？（提示：两者改的都是&quot;怎么存/怎么读&quot;，不改数学。）</li>
+</ol>
+<h2 id="参考与出处"><a class="markdownIt-Anchor" href="#参考与出处"></a> 参考与出处</h2>
+<ol>
+<li>Frantar, Khoram, Alistarh et al. <em>MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models</em>. COLM 2024. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2408.11743">arXiv 2408.11743</a>（A10 ~3.9×/理想 3.87×/bs128 回落 1.5×、端到端 vLLM A10 2.8×、A6000 TPOT 2.8×、A100 70B bs1 2.55×、16×64 tile 重排与 <code>64207531</code> 交错、g128 精度表，均 HTML 全文 2026-11 核对）。<strong>勘误</strong>：本系列 01/03 章旧引用 “arXiv 2402.14460” 现指向无关论文，以本号为准。</li>
+<li>IST-DASLab/marlin 仓库 README（GitHub 2026-11 实抓：命名 Mixed Auto-Regressive Linear kernel、CC ≥ 8.0 Ampere/Ada、CUDA ≥ 11.8、torch ≥ 2.0、g128 导出、A10 基准、Apache-2.0）：<a target="_blank" rel="noopener" href="https://github.com/IST-DASLab/marlin">https://github.com/IST-DASLab/marlin</a></li>
+<li>turboderp-org/exllamav3 仓库 README（2026-11 实抓：EXL3 为 QTIP streamlined variant、融合 Viterbi 一步转换、2–8bit KV cache 量化、动态 batching/投机解码/TP/EP、torch ≥ 2.6 + CUDA ≥ 12.4、TabbyAPI、MIT、~1.8k stars）：<a target="_blank" rel="noopener" href="https://github.com/turboderp-org/exllamav3">https://github.com/turboderp-org/exllamav3</a></li>
+<li>microsoft/BitBLAS 仓库 README（2026-11 实抓：Ladder OSDI’24 基底、TIR Script/Auto-Tensorization、W4A16 全家桶与 W4A8、SM70–SM89 测试平台、vLLM/GPTQModel/AutoGPTQ/BitNet 集成、<strong>2026-02-24 归档</strong>、MIT、~772 stars）：<a target="_blank" rel="noopener" href="https://github.com/microsoft/BitBLAS">https://github.com/microsoft/BitBLAS</a></li>
+<li>ModelCloud/GPTQModel 仓库 README 与源码（2026-11 实抓：<code>gptqmodel/utils/backend.py</code> 的 BACKEND 枚举全文、v7.11.0、Apache-2.0、<code>GPTQModel.load</code>/<code>generate</code> 用法、EXL3 variable-rate mixed-tier 描述）：<a target="_blank" rel="noopener" href="https://github.com/ModelCloud/GPTQModel">https://github.com/ModelCloud/GPTQModel</a></li>
+<li>vLLM 量化文档支持矩阵与源码（2026-11 实抓：Marlin（GPTQ/AWQ/FP8/FP4）在 Ada ✅、EXL3 无行、W4A8 INT8 Ada 不支持、<code>auto_gptq.py</code> Marlin 分支与 repack 路径、<code>benchmarks/kernels/benchmark_marlin.py</code>、安装命令与 <code>vllm download-kernels</code>）：<a target="_blank" rel="noopener" href="https://docs.vllm.ai/en/latest/features/quantization/index.html">https://docs.vllm.ai/en/latest/features/quantization/index.html</a></li>
+<li>HIGGS 论文的同卡 kernel 对比表（RTX 4090 7B 3bit bs=1：FLUTE 173 / QTIP 155 / Marlin 133 / FP16 57 / NF4 31 tok/s，文献口径，见 15 章 §来源）</li>
+<li>《LLM量化与推理加速技术调研_2026》§3 表（量化 Kernel 行）、§3.2、§4.1、§6.1/6.2</li>
+<li>本系列相关章：01（存储/计算/Kernel 三层）、02-RTN与显存账（显存公式）、03-GPTQ/04-AWQ（打包格式与 MARLIN_SUPPORTED_GROUP_SIZES）、15-格码量化-QTIP-QuIP-HIGGS（trellis 格式母章）、18（decode 瓶颈账）、20-vLLM与SGLang服务栈、21-KVCache量化、25-GGUF与llama.cpp、27-评测与Benchmark方法论；CPU 侧同构：…/C<ins>进阶/03-SIMD与向量化.md、…/C</ins>进阶/06-性能工程与代码优化.md</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E9%87%8F%E5%8C%96/" rel="tag"># 量化</a>
+              <a href="/tags/%E6%8E%A8%E7%90%86%E5%8A%A0%E9%80%9F/" rel="tag"># 推理加速</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/18-FlashAttention%E4%B8%8ESDPA/" rel="prev" title="18-FlashAttention与SDPA">
+                  <i class="fa fa-angle-left"></i> 18-FlashAttention与SDPA
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/20-vLLM%E4%B8%8ESGLang%E6%9C%8D%E5%8A%A1%E6%A0%88/" rel="next" title="20-vLLM与SGLang服务栈">
+                  20-vLLM与SGLang服务栈 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="本篇是「论文解读」系列第 12 篇，方向：加速·算子级（系统级加速是第 06 篇 vLLM）。所有数字均与 arXiv 2407.08608（NeurIPS 2024）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="FlashAttention-3 · 解读报告">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="本篇是「论文解读」系列第 12 篇，方向：加速·算子级（系统级加速是第 06 篇 vLLM）。所有数字均与 arXiv 2407.08608（NeurIPS 2024）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用…">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-pingpong-scheduling.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-2stage-wgmma-softmax-pipeline.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig8-3stage-pipelining.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig5-fwd-speed-fp16-h100.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig6-bwd-speed-fp16-hdim128.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig7-fwd-speed-fp8-hdim256-noncausal.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig9-fp8-fwd-noncausal-hdim64.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig9-fp8-fwd-causal-hdim128.png">
+<meta property="article:published_time" content="2026-09-09T12:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.815Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="论文">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-pingpong-scheduling.png">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/","path":"2026/09/09/论文解读-12-FlashAttention-3-解读报告/","title":"FlashAttention-3 · 解读报告"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>FlashAttention-3 · 解读报告 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#12-flashattention-3-%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB%E7%94%A8%E5%BC%82%E6%AD%A5%E4%B8%8E%E4%BD%8E%E7%B2%BE%E5%BA%A6%E5%90%83%E6%BB%A1-hopper-%E7%9A%84%E6%B3%A8%E6%84%8F%E5%8A%9B%E7%AE%97%E5%AD%90"><span class="nav-number">1.</span> <span class="nav-text"> 12 · FlashAttention-3 深度解读：用异步与低精度吃满 Hopper 的注意力算子</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%AE%BA%E6%96%87%E6%A1%A3%E6%A1%88"><span class="nav-number">1.1.</span> <span class="nav-text"> 1. 论文档案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%80%9F%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text"> 2. 速览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E8%83%8C%E6%99%AF%E4%B8%8E%E5%8A%A8%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text"> 3. 背景与动机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%A0%B8%E5%BF%83%E5%88%9B%E6%96%B0%E6%8B%86%E8%A7%A3"><span class="nav-number">1.4.</span> <span class="nav-text"> 4. 核心创新拆解</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-%E7%94%9F%E4%BA%A7%E8%80%85-%E6%B6%88%E8%B4%B9%E8%80%85%E5%BC%82%E6%AD%A5warp-%E4%B8%93%E4%B8%9A%E5%8C%96-ping-pong-%E8%B0%83%E5%BA%A6"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 4.1 生产者-消费者异步：warp 专业化 + ping-pong 调度</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-softmax-%E8%97%8F%E8%BF%9B%E5%BC%82%E6%AD%A5-gemm2-stage-wgmma-softmax-%E6%B5%81%E6%B0%B4%E7%BA%BF"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 4.2 softmax 藏进异步 GEMM：2-stage WGMMA-softmax 流水线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-fp8%E5%B8%83%E5%B1%80%E5%90%88%E8%A7%84-%E5%9D%97%E7%BA%A7%E7%BC%A9%E6%94%BE-%E9%9D%9E%E7%9B%B8%E5%B9%B2%E5%A4%84%E7%90%86"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 4.3 FP8：布局合规 + 块级缩放 + 非相干处理</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%96%B9%E6%B3%95%E7%BB%86%E8%8A%82"><span class="nav-number">1.5.</span> <span class="nav-text"> 5. 方法细节</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E5%89%8D%E7%BD%AE%E9%80%9F%E4%BF%AEfa1fa2-%E7%9A%84%E5%9C%A8%E7%BA%BF-softmax%E4%B8%8E-pdf-%E9%80%90%E6%AD%A5%E6%A0%B8%E5%AF%B9"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 5.1 前置速修：FA1&#x2F;FA2 的在线 softmax（与 PDF 逐步核对）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-hopper-%E7%A1%AC%E4%BB%B6%E7%89%B9%E6%80%A7%E6%8B%86%E8%A7%A3%E6%9C%AC%E7%AF%87%E6%9C%80%E6%9C%89%E5%A4%8D%E7%94%A8%E4%BB%B7%E5%80%BC%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 5.2 Hopper 硬件特性拆解（本篇最有复用价值的部分）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#53-algorithm-1warp-%E4%B8%93%E4%B8%9A%E5%8C%96%E6%B5%81%E6%B0%B4%E7%BA%BF%E7%9A%84%E9%AA%A8%E6%9E%B6"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 5.3 Algorithm 1：warp 专业化流水线的骨架</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#54-ping-pong-%E8%B0%83%E5%BA%A6%E4%B8%A4%E4%B8%AA-warpgroup-%E7%9A%84-1-2-1-2-%E4%BA%A4%E9%94%99"><span class="nav-number">1.5.4.</span> <span class="nav-text"> 5.4 ping-pong 调度：两个 warpgroup 的 1-2-1-2 交错</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#55-2-stage-wgmma-softmax-%E6%B5%81%E6%B0%B4%E7%BA%BF%E5%AF%84%E5%AD%98%E5%99%A8%E5%8F%8C%E7%BC%93%E5%86%B2%E6%89%93%E7%A0%B4%E4%BE%9D%E8%B5%96"><span class="nav-number">1.5.5.</span> <span class="nav-text"> 5.5 2-stage WGMMA-softmax 流水线：寄存器双缓冲打破依赖</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#56-fp8%E5%B8%83%E5%B1%80%E5%90%88%E8%A7%84-%E5%9D%97%E7%BA%A7%E7%BC%A9%E6%94%BE%E4%B8%8E%E9%9D%9E%E7%9B%B8%E5%B9%B2%E5%A4%84%E7%90%86"><span class="nav-number">1.5.6.</span> <span class="nav-text"> 5.6 FP8：布局合规、块级缩放与非相干处理</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%AE%9E%E9%AA%8C%E8%AF%81%E6%8D%AE%E5%A4%8D%E7%9B%98"><span class="nav-number">1.6.</span> <span class="nav-text"> 6. 实验证据复盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-%E5%9F%BA%E5%87%86%E8%AE%BE%E7%BD%AE%E9%99%84%E5%BD%95-c1-%E5%A4%8D%E8%BF%B0%E6%A0%B8%E5%AF%B9"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 6.1 基准设置（附录 C.1 复述核对）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-fp16bf16-%E5%89%8D%E5%90%91%E5%8E%9F%E6%96%87%E5%9B%BE-5%E5%9B%BE%E4%B8%8A%E8%AF%BB%E6%95%B0%E4%B8%BA%E7%BA%A6%E5%80%BC"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 6.2 FP16&#x2F;BF16 前向（原文图 5，图上读数为约值）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#63-fp16bf16-%E5%8F%8D%E5%90%91%E5%8E%9F%E6%96%87%E5%9B%BE-6"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 6.3 FP16&#x2F;BF16 反向（原文图 6）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#64-fp8-%E5%89%8D%E5%90%91%E5%8E%9F%E6%96%87%E5%9B%BE-7-%E4%B8%8E%E9%99%84%E5%BD%95%E5%9B%BE-9"><span class="nav-number">1.6.4.</span> <span class="nav-text"> 6.4 FP8 前向（原文图 7 与附录图 9）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#65-%E6%B6%88%E8%9E%8D%E4%B8%A4%E9%A1%B9%E5%BC%82%E6%AD%A5%E6%8A%80%E6%9C%AF%E5%90%84%E8%87%AA%E8%B4%A1%E7%8C%AE%E5%87%A0%E4%BD%95%E5%8E%9F%E6%96%87-table-2-%E5%A4%8D%E8%BF%B0"><span class="nav-number">1.6.5.</span> <span class="nav-text"> 6.5 消融：两项异步技术各自贡献几何（原文 Table 2 复述）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#66-%E6%95%B0%E5%80%BC%E8%AF%AF%E5%B7%AE%E5%8E%9F%E6%96%87-table-3-%E5%A4%8D%E8%BF%B0"><span class="nav-number">1.6.6.</span> <span class="nav-text"> 6.6 数值误差（原文 Table 3 复述）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#67-%E5%93%AA%E4%BA%9B%E7%BB%93%E8%AE%BA%E8%A2%AB%E5%90%8E%E7%BB%AD%E9%AA%8C%E8%AF%81-%E4%BF%AE%E6%AD%A3%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92%E5%9D%87%E5%B7%B2%E6%9F%A5%E8%AF%81"><span class="nav-number">1.6.7.</span> <span class="nav-text"> 6.7 哪些结论被后续验证 &#x2F; 修正（解读视角，均已查证）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E5%BC%80%E6%BA%90%E4%BB%93%E5%BA%93%E5%AF%BC%E8%AF%BB"><span class="nav-number">1.7.</span> <span class="nav-text"> 7. 开源仓库导读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E5%B1%80%E9%99%90%E4%B8%8E%E4%BA%89%E8%AE%AE"><span class="nav-number">1.8.</span> <span class="nav-text"> 8. 局限与争议</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#9-%E4%B8%8E%E6%9C%AC%E7%9F%A5%E8%AF%86%E5%BA%93%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="nav-number">1.9.</span> <span class="nav-text"> 9. 与本知识库的衔接</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#91-%E7%B3%BB%E5%88%97%E5%AF%B9%E7%85%A7%E5%8A%A0%E9%80%9F%E4%B8%89%E5%B1%82%E6%AC%A1%E4%B9%8B%E7%AE%97%E5%AD%90%E7%BA%A7-vs-%E7%B3%BB%E7%BB%9F%E7%BA%A7"><span class="nav-number">1.9.1.</span> <span class="nav-text"> 9.1 系列对照：加速三层次之算子级 vs 系统级</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#92-%E6%96%87%E4%BB%B6%E7%BA%A7%E4%BA%A4%E5%8F%89%E5%BC%95%E7%94%A8"><span class="nav-number">1.9.2.</span> <span class="nav-text"> 9.2 文件级交叉引用</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#10-%E9%9D%A2%E8%AF%95%E8%A7%86%E8%A7%92"><span class="nav-number">1.10.</span> <span class="nav-text"> 10. 面试视角</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-12-FlashAttention-3-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="FlashAttention-3 · 解读报告 | Yoleen的博客">
+      <meta itemprop="description" content=" 本篇是「论文解读」系列第 12 篇，方向：加速·算子级（系统级加速是第 06 篇 vLLM）。所有数字均与 arXiv 2407.08608（NeurIPS 2024）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          FlashAttention-3 · 解读报告
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 20:30:00" itemprop="dateCreated datePublished" datetime="2026-09-09T20:30:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/" itemprop="url" rel="index"><span itemprop="name">论文解读</span></a>
+        </span>
+          ，
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/12-FlashAttention-3/" itemprop="url" rel="index"><span itemprop="name">12-FlashAttention-3</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>9.8k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>36 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 本篇是「论文解读」系列第 12 篇，方向：加速·算子级（系统级加速是第 06 篇 vLLM）。所有数字均与 arXiv 2407.08608（NeurIPS 2024）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="12-flashattention-3-深度解读用异步与低精度吃满-hopper-的注意力算子"><a class="markdownIt-Anchor" href="#12-flashattention-3-深度解读用异步与低精度吃满-hopper-的注意力算子"></a> 12 · FlashAttention-3 深度解读：用异步与低精度吃满 Hopper 的注意力算子</h1>
+<blockquote>
+<p>本篇是「论文解读」系列第 12 篇，方向：<strong>加速·算子级</strong>（系统级加速是第 06 篇 vLLM）。所有数字均与 arXiv 2407.08608（NeurIPS 2024）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注&quot;解读视角&quot;的内容为本文推断。</p>
+</blockquote>
+<h2 id="1-论文档案"><a class="markdownIt-Anchor" href="#1-论文档案"></a> 1. 论文档案</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标题</td>
+<td>FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision（经核对，arXiv 与 NeurIPS 收录版标题均<strong>没有</strong> “on NVIDIA Hopper GPUs” 后缀）</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Jay Shah*、Ganesh Bikshandi*（共同一作，Colfax Research）、Ying Zhang（Meta）、Vijay Thakkar（NVIDIA / Georgia Tech）、Pradeep Ramani（NVIDIA）、Tri Dao（Princeton / Together AI）——注意一作是 Colfax 的 Jay Shah，Tri Dao 是末位作者</td>
+</tr>
+<tr>
+<td>发表处</td>
+<td>arXiv 2024-07-11 提交（PDF 版式日期 2024-07-16），NeurIPS 2024 收录</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2407.08608">2407.08608</a>（22 页，含附录 A/B/C）</td>
+</tr>
+<tr>
+<td>开源仓库</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/Dao-AILab/flash-attention">Dao-AILab/flash-attention</a>，<strong>BSD-3-Clause</strong> 许可证；FA3 代码在 <code>hopper/</code> 子目录，作为独立 beta 包（flash-attn-3）发布</td>
+</tr>
+<tr>
+<td>权重可得性</td>
+<td>不涉及模型权重——这是一个 GPU kernel 库；硬件要求 <strong>H100/H800，CUDA ≥ 12.3</strong>（官方建议 12.8+），Ampere/Ada 卡用 FA2</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-速览"><a class="markdownIt-Anchor" href="#2-速览"></a> 2. 速览</h2>
+<p><strong>一句话 TL;DR</strong>：FlashAttention-2 在 H100 上只跑到 <strong>35% 利用率</strong>——它把 Ampere 时代&quot;同步执行&quot;的算法原样搬进了异步硬件；FA3 用三招翻盘：warp 专业化让 TMA 加载与 wgmma 计算重叠、softmax 与 GEMM 交错流水线、FP8 块级缩放 + 随机 Hadamard 非相干处理——FP16 前向推到 <strong>740 TFLOPs/s（75% 利用率）</strong>、FP8 推到<strong>接近 1.2 PFLOPs/s</strong>，且 FP8 误差比逐张量缩放基线低 <strong>2.6×</strong>，证明了&quot;吃满新硬件&quot;必须做<strong>算法-硬件协同设计</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>问题</td>
+<td>FA2 在 H100 利用率 35%（GEMM kernel 80-90%）；根因有二：算法 adheres to 同步执行模型，TMA/异步 wgmma/FP8 Tensor Core 三个新能力一个没用上；且非矩阵乘运算吞吐是断崖——H100 special function（exp 所在单元）仅 3.9 TFLOPS，是 FP16 matmul（989 TFLOPS）的 1/256，hdim 128 时 softmax 的 exp 理论上可占掉一半时钟周期</td>
+</tr>
+<tr>
+<td>创新</td>
+<td>① 生产者-消费者异步：warp 专业化（producer 发 TMA、consumer 发 wgmma）+ s-stage 环形 SMEM 缓冲 + 双 warpgroup ping-pong 调度；② softmax 与 GEMM 重叠：2-stage WGMMA-softmax 流水线，寄存器双缓冲打破&quot;softmax 依赖 S、PV 依赖 P&quot;的块内串行链；③ FP8：k-major 布局合规改造（LDSM/STSM 核内转置 + 字节重排）+ 块级缩放（block quantization）+ 非相干处理（incoherent processing）</td>
+</tr>
+<tr>
+<td>证据</td>
+<td>H100 SXM5 实测：FP16 前向对 FA2 加速 1.5-2.0×（最高 740 TFLOPs/s = 989 峰值的 75%）、反向 1.5-1.75×；FP8 接近 1.2 PFLOPs/s；FP8 RMSE 9.1e-3 vs 基线 2.4e-2（2.6×）；消融确认两项异步技术各自有效（570→661 TFLOPs）；FP16 精度与 FA2 持平且优于标准实现</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-背景与动机"><a class="markdownIt-Anchor" href="#3-背景与动机"></a> 3. 背景与动机</h2>
+<p><strong>FA 系列的既有路线</strong>。FlashAttention（NeurIPS 2022）的核心贡献是 IO 感知的分块算法：利用 softmax 的局部性（分块先算局部 max/sum、事后统一重缩放），把 S、P 两个 N×N 中间矩阵挡在片上，消掉对 HBM 的二次方读写，融合成单 kernel。FlashAttention-2（2023）重排了并行维度（同时沿序列维并行）与内循环归属（K/V 块循环放在 warp 内），把 A100 上的利用率推到理论 GEMM 的级别。但 FA2 的算法骨架是<strong>同步</strong>的：加载 K 块 → 等加载完成 → 算 QK^T → 等算完 → softmax → 算 PV → 下一块，每一步都 stall 在前一步上。</p>
+<p><strong>为什么 FA2 在 Hopper 上&quot;吃不满&quot;</strong>（§1、§2.2，本篇立论的核心账）：</p>
+<ol>
+<li><strong>没用异步指令</strong>。FA2 的 CUDA 实现面向 Ampere：<code>cp.async</code>（异步拷贝到 SMEM）+ <code>mma.sync</code>（同步 warp 级 MMA，操作数经寄存器）。Hopper 给了三样新东西——专用的 <strong>TMA</strong> 硬件拷贝单元、<strong>异步且能直接从 SMEM 读操作数</strong>的 warpgroup 级 <code>wgmma</code> 指令、<strong>吞吐翻倍</strong>的 FP8 Tensor Core——FA2 一个都没用。</li>
+<li><strong>加载与计算没有分工</strong>。同步模型里，同一个 warp 既管搬数据又管算数：搬数据的地址计算、指令发射、等待全部挤占 Tensor Core 的执行时间。Hopper 的异步执行允许&quot;搬数据的 warp&quot;和&quot;算数的 warp&quot;物理分离，FA2 的算法结构没给这个分离留接口。</li>
+<li><strong>非矩阵乘的吞吐鸿沟</strong>。H100 SXM5 的 FP16 matmul 是 989 TFLOPS，而 special function（exp 由 multi-function unit 执行，每 SM 每周期 16 个）只有 16 × 132 SM × 1830 MHz ≈ <strong>3.9 TFLOPS</strong>——差 256 倍。hdim 128 的 FP16 前向里，matmul FLOPS 是 exp 的 512 倍，折算下来 <strong>exp 可占 ~50% 的周期</strong>（512/989 ÷ 1/3.9 ≈ 0.495，原文 §3.1 同款计算）。FP8 更糟：matmul 吞吐翻倍而 exp 吞吐不变，softmax 从&quot;配角&quot;变成&quot;第二瓶颈&quot;。</li>
+<li><strong>前人已示范了可能性</strong>。ThunderKittens（Stanford）与 cuDNN 9（NVIDIA 官方）证明：用上 Hopper 指令与 tile 抽象，注意力可以显著提速且实现更简洁——FA3 是把这个方向推到极致的学术化完整答卷。</li>
+</ol>
+<p><strong>问题的本质</strong>（解读视角）：FA1/FA2 的优化轴是&quot;少搬数据&quot;（minimize HBM reads/writes），而 H100 的矛盾已经转移成&quot;让数据、计算、低精度单元<strong>同时</strong>忙起来&quot;。同一层里的三种硬件单元（TMA 拷贝、Tensor Core、CUDA core 上的 exp/归约）各自全速运转的条件互相冲突，需要用软件流水线把它们的节奏错开——这本质上是把 CPU 体系结构课里的&quot;指令级并行/硬件调度&quot;手工搬到了 GPU kernel 里。</p>
+<h2 id="4-核心创新拆解"><a class="markdownIt-Anchor" href="#4-核心创新拆解"></a> 4. 核心创新拆解</h2>
+<h3 id="41-生产者-消费者异步warp-专业化-ping-pong-调度"><a class="markdownIt-Anchor" href="#41-生产者-消费者异步warp-专业化-ping-pong-调度"></a> 4.1 生产者-消费者异步：warp 专业化 + ping-pong 调度</h3>
+<ul>
+<li><strong>是什么</strong>：一个 CTA 内把 warp 分成两类角色——producer warpgroup 只发 TMA 加载（Q 块一次、每轮 K/V 块各一次），consumer warpgroup 只发 wgmma 计算与 softmax；两者通过 s-stage 环形 SMEM 缓冲 + barrier 同步。再进一步，两个 consumer warpgroup 用 <code>bar.sync</code> 具名 barrier 强制 GEMM 交错执行（ping-pong），让 WG1 的 softmax 与 WG2 的 GEMM 在时间上重合。</li>
+<li><strong>为什么之前不行</strong>：FA2 的同步模型里加载与计算在同一个执行流里串行；Ampere 的 <code>mma.sync</code> 是同步指令，issue 它的 warp 必须等待完成，没有&quot;发射后不管&quot;的余地。</li>
+<li><strong>怎么做到</strong>：Hopper 的 TMA 是独立硬件单元（地址计算全部下放硬件，单线程即可发射整块多维拷贝）；wgmma 是异步指令（commit 后可继续跑别的指令，<code>wgmma.wait_group</code> 才阻塞）；<code>setmaxnreg</code> 允许 producer warpgroup 释放寄存器（TMA 只需单线程发射）给 consumer 换取更大寄存器空间。ping-pong 调度改编自 CUTLASS 的 warp-specialized ping-pong GEMM（论文致谢中注明）。</li>
+<li><strong>代价与权衡</strong>：寄存器在 producer/consumer 之间此消彼长；两个 consumer warpgroup 各占一份 SMEM 缓冲与 accumulator 寄存器，块尺寸受限；实测 ping-pong 把 hdim128/seqlen8192 的 FP16 前向从 570 提到 620-640 TFLOPs——增益真实但&quot;调度图只是 caricature&quot;，实际执行没有图上那么干净（原文自己承认）。</li>
+</ul>
+<h3 id="42-softmax-藏进异步-gemm2-stage-wgmma-softmax-流水线"><a class="markdownIt-Anchor" href="#42-softmax-藏进异步-gemm2-stage-wgmma-softmax-流水线"></a> 4.2 softmax 藏进异步 GEMM：2-stage WGMMA-softmax 流水线</h3>
+<ul>
+<li><strong>是什么</strong>：即使在一个 warpgroup 内部，也可以把第 j 轮的 softmax 与第 j-1 轮的 PV GEMM 重叠——关键是<strong>寄存器双缓冲</strong>：维护 Scur（上一轮的分数，正在做 softmax）与 Snext（本轮刚算完的分数）两块寄存器，把&quot;算 S → softmax → 算 PV&quot;的串行链拆成跨轮交叠。</li>
+<li><strong>为什么之前不行</strong>：块内有两条硬依赖：softmax 要吃 S（第一个 GEMM 的输出），PV GEMM 要吃 softmax 的输出 P̃——不跨轮缓冲，就只能在每个 GEMM 后 <code>wait</code>，softmax 与 GEMM 完全串行。</li>
+<li><strong>怎么做到</strong>：把 P̃V GEMM 与 QK^T GEMM 都改成 commit-but-not-wait 的异步发射，在等待期间做另一轮的 softmax；O 的重缩放推迟到 PV GEMM 完成之后、用寄存器里跨轮携带的缩放因子执行（见 §5.5 的&quot;延迟重缩放&quot;细节）。</li>
+<li><strong>代价与权衡</strong>：多出的 Snext 寄存器开销 = Br × Bc × sizeof(float)/CTA，与&quot;加大块尺寸&quot;这一惯用优化直接抢寄存器；2-stage 是甜点，3-stage 变体（再叠一层）实测<strong>更差</strong>——编译器没有按预期把第二个 WGMMA 与 softmax 交叠，寄存器压力还更大（附录 B.3）。这是全篇少见的&quot;负结果&quot;，工程上非常有价值。</li>
+</ul>
+<h3 id="43-fp8布局合规-块级缩放-非相干处理"><a class="markdownIt-Anchor" href="#43-fp8布局合规-块级缩放-非相干处理"></a> 4.3 FP8：布局合规 + 块级缩放 + 非相干处理</h3>
+<ul>
+<li><strong>是什么</strong>：把 QK^T 与 PV 两个 GEMM 打到 FP8 Tensor Core（吞吐是 FP16 的 2 倍），并用两项技术把量化误差压回去：块级缩放（Q/K/V 按块各存一个 scale，而非逐张量一个）与非相干处理（量化前给 Q、K 同乘一个随机正交矩阵 M，用 Hadamard 变换把离群值&quot;摊平&quot;）。</li>
+<li><strong>为什么之前不行</strong>：① FP8 wgmma 只接受 k-major 操作数布局，而注意力里 V 天然按 head 维连续，且 FP8 wgmma 的 FP32 累加器布局与操作数 A 的寄存器布局不一致——两个背靠背 GEMM 的中间结果格式对不上；② LLM 有离群激活值，FP8 e4m3 只有 3 位尾数，逐张量缩放误差很大。</li>
+<li><strong>怎么做到</strong>：布局上，用 LDSM/STSM（warp 级 128 字节粒度 SMEM↔RMEM 拷贝指令，支持转置模式）在核内转置 V 块，配上一处字节重排 <code>{d0 d1 d4 d5 d2 d3 d6 d7}</code> 把累加器变成第二个 GEMM 想要的 A 布局，并让 V 的转置写出匹配的行置换（这招免掉了此前 FP8 FA2 方案里的 shuffle 换主）；精度上，块级缩放可以融进 attention 前的 rotary embedding（访存受限、不加时延），Hadamard 矩阵乘 O(d log d) 同样可融合（思想源自 QuIP#，Chee et al. / Tseng et al.）。</li>
+<li><strong>代价与权衡</strong>：FP8 仅前向支持；非相干处理对 Q、K 各引入一次额外变换（虽可融合，但实现复杂度上升）；块级缩放要求上游在进 attention 前就完成分块量化（工程上要动 rotary/量化管线）；V 转置占用 producer warpgroup 的执行资源，须排在两个 WGMMA 的阴影里才不亏。</li>
+</ul>
+<h2 id="5-方法细节"><a class="markdownIt-Anchor" href="#5-方法细节"></a> 5. 方法细节</h2>
+<h3 id="51-前置速修fa1fa2-的在线-softmax与-pdf-逐步核对"><a class="markdownIt-Anchor" href="#51-前置速修fa1fa2-的在线-softmax与-pdf-逐步核对"></a> 5.1 前置速修：FA1/FA2 的在线 softmax（与 PDF 逐步核对）</h3>
+<p>标准注意力（论文 §2.1）：单头 Q, K, V ∈ R^(N×d)，α = 1/√d，逐行 softmax，减行最大值防 exp 溢出：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>O</mi><mo>=</mo><mtext>softmax</mtext><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi>α</mi><mtext> </mtext><mi>Q</mi><msup><mi>K</mi><mi mathvariant="normal">⊤</mi></msup><mo fence="true">)</mo></mrow><mi>V</mi><mo separator="true">,</mo><mspace width="2em"/><mi>α</mi><mo>=</mo><mstyle displaystyle="false" scriptlevel="0"><mfrac><mn>1</mn><msqrt><mi>d</mi></msqrt></mfrac></mstyle></mrow><annotation encoding="application/x-tex">O = \text{softmax}\!\left(\alpha\, Q K^{\top}\right) V, \qquad \alpha = \tfrac{1}{\sqrt{d}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.249118em;vertical-align:-0.35001em;"></span><span class="mord text"><span class="mord">softmax</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal">Q</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991079999999999em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.383108em;vertical-align:-0.538em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.845108em;"><span style="top:-2.5335085em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord sqrt mtight"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.937845em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mtight" style="padding-left:0.833em;"><span class="mord mathnormal mtight">d</span></span></span><span style="top:-2.8978450000000002em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail mtight" style="min-width:0.853em;height:1.08em;"><svg width='400em' height='1.08em' viewBox='0 0 400000 1080' preserveAspectRatio='xMinYMin slice'><path d='M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z'/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.102155em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.538em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<p>FlashAttention 的分块在线 softmax（t 沿 K/V 块推进；对应论文 Algorithm 1 第 17-21、24 行）：设当前累计的行最大值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>m</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">m_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.58056em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>、行指数和 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">ℓ</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\ell_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.84444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>、部分输出 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>O</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">O_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.02778em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，每来一个新块 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>S</mi><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><mo>=</mo><msub><mi>Q</mi><mi>i</mi></msub><msubsup><mi>K</mi><mi>j</mi><mi mathvariant="normal">⊤</mi></msubsup></mrow><annotation encoding="application/x-tex">S_i^{(j)} = Q_i K_j^{\top}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.321664em;vertical-align:-0.27686399999999994em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.27686399999999994em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.2438799999999999em;vertical-align:-0.394772em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.849108em;"><span style="top:-2.441336em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.394772em;"><span></span></span></span></span></span></span></span></span></span> 就做一次&quot;重缩放 + 合并&quot;：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>m</mi><mi>i</mi></msub><mo>←</mo><mi>max</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mi>m</mi><mi>i</mi><mtext>old</mtext></msubsup><mo separator="true">,</mo><mtext>  </mtext><mtext>rowmax</mtext><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mi>S</mi><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><mo fence="true">)</mo></mrow><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">m_i \leftarrow \max\!\left(m_i^{\text{old}},\; \text{rowmax}\!\left(S_i^{(j)}\right)\right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.58056em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.80002em;vertical-align:-0.65002em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size2">(</span></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991079999999998em;"><span style="top:-2.4530000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">old</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">rowmax</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size2">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.276864em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size2">)</span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size2">)</span></span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msubsup><mover accent="true"><mi>P</mi><mo>~</mo></mover><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><mo>=</mo><mi>exp</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mi>S</mi><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><mo>−</mo><msub><mi>m</mi><mi>i</mi></msub><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\tilde{P}_i^{(j)} = \exp\!\left(S_i^{(j)} - m_i\right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.321664em;vertical-align:-0.276864em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9201899999999998em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span></span></span><span style="top:-3.6023300000000003em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord">~</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.276864em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.80002em;vertical-align:-0.65002em;"></span><span class="mop">exp</span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size2">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-left:-0.05764em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.276864em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size2">)</span></span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="normal">ℓ</mi><mi>i</mi></msub><mo>←</mo><mi>exp</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mi>m</mi><mi>i</mi><mtext>old</mtext></msubsup><mo>−</mo><msub><mi>m</mi><mi>i</mi></msub><mo fence="true">)</mo></mrow><msub><mi mathvariant="normal">ℓ</mi><mi>i</mi></msub><mo>+</mo><mtext>rowsum</mtext><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mover accent="true"><mi>P</mi><mo>~</mo></mover><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\ell_i \leftarrow \exp\!\left(m_i^{\text{old}} - m_i\right)\ell_i + \text{rowsum}\!\left(\tilde{P}_i^{(j)}\right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.84444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.2491179999999997em;vertical-align:-0.35001em;"></span><span class="mop">exp</span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991079999999998em;"><span style="top:-2.4530000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">old</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.80002em;vertical-align:-0.65002em;"></span><span class="mord text"><span class="mord">rowsum</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size2">(</span></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9201899999999998em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span></span></span><span style="top:-3.6023300000000003em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord">~</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.276864em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size2">)</span></span></span></span></span></span></span></p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>O</mi><mi>i</mi></msub><mo>←</mo><mtext>diag</mtext><mtext> ⁣</mtext><msup><mrow><mo fence="true">(</mo><mi>exp</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><msubsup><mi>m</mi><mi>i</mi><mtext>old</mtext></msubsup><mo>−</mo><msub><mi>m</mi><mi>i</mi></msub><mo fence="true">)</mo></mrow><mo fence="true">)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mi>O</mi><mi>i</mi></msub><mo>+</mo><msubsup><mover accent="true"><mi>P</mi><mo>~</mo></mover><mi>i</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></msubsup><msub><mi>V</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">O_i \leftarrow \text{diag}\!\left(\exp\!\left(m_i^{\text{old}} - m_i\right)\right)^{-1} O_i + \tilde{P}_i^{(j)} V_j
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.02778em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.4531259999999997em;vertical-align:-0.35001em;"></span><span class="mord text"><span class="mord">diag</span></span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mop">exp</span><span class="mspace" style="margin-right:-0.16666666666666666em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991079999999998em;"><span style="top:-2.4530000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">old</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.1031159999999998em;"><span style="top:-3.3520079999999997em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.02778em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.330908em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9201899999999998em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span></span></span><span style="top:-3.6023300000000003em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.16666em;"><span class="mord">~</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0448em;"><span style="top:-2.4231360000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.2198em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.276864em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>循环结束后统一收尾（Algorithm 1 第 24 行）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>O</mi><mi>i</mi></msub><mo>←</mo><mtext>diag</mtext><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mi>i</mi></msub><msup><mo stretchy="false">)</mo><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mi>O</mi><mi>i</mi></msub><mo separator="true">,</mo><mspace width="2em"/><msub><mi>L</mi><mi>i</mi></msub><mo>=</mo><msub><mi>m</mi><mi>i</mi></msub><mo>+</mo><mi>log</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mi>i</mi></msub><mo stretchy="false">)</mo><mtext>  </mtext><mtext>  </mtext><mo stretchy="false">(</mo><mtext>logsumexp，反向重算用</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O_i \leftarrow \text{diag}(\ell_i)^{-1} O_i, \qquad L_i = m_i + \log(\ell_i) \;\;(\text{logsumexp，反向重算用})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.02778em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.1141079999999999em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">diag</span></span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.864108em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.02778em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.73333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord">logsumexp</span><span class="mord cjk_fallback">，反向重算用</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>这套&quot;局部 softmax + 延迟归一化&quot;在数学上与标准 softmax 精确等价（推导见 FA2 论文 §2.3.1），是 FA 家族一切后续优化的地基。<strong>FA3 的全部技巧，就是在 Hopper 上让这五行公式里的 exp/乘加（CUDA core 慢单元）与两次 GEMM（Tensor Core 快单元）同时跑起来。</strong></p>
+<h3 id="52-hopper-硬件特性拆解本篇最有复用价值的部分"><a class="markdownIt-Anchor" href="#52-hopper-硬件特性拆解本篇最有复用价值的部分"></a> 5.2 Hopper 硬件特性拆解（本篇最有复用价值的部分）</h3>
+<p>内存层级（论文 Table 1 复述，H100 SXM5）：</p>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>归属</th>
+<th>容量 @ 带宽</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GMEM（HBM）</td>
+<td>全 GPU</td>
+<td>80 GiB @ 3.35 TB/s</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>全 GPU</td>
+<td>50 MiB @ 12 TB/s</td>
+</tr>
+<tr>
+<td>SMEM</td>
+<td>每 SM，CTA 内可直接寻址</td>
+<td>228 KiB/SM；全 GPU ~31 TB/s（按 128 B/clk/SM × 132 SM × 1830 MHz 估算）</td>
+</tr>
+<tr>
+<td>RMEM（寄存器）</td>
+<td>每线程最多 256 个</td>
+<td>每 SM 256 KiB</td>
+</tr>
+</tbody>
+</table>
+<p>三个关键硬件能力，逐个说清&quot;它替你干了什么&quot;：</p>
+<table>
+<thead>
+<tr>
+<th>特性</th>
+<th>Ampere 时代做法</th>
+<th>Hopper 做法</th>
+<th>解决的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TMA（Tensor Memory Accelerator）</td>
+<td><code>cp.async</code>：warp 内每线程发自己的拷贝，地址计算占指令槽， warp 必须等</td>
+<td>专用硬件单元：<strong>单线程</strong>描述一次多维批量拷贝（基址/形状/步长），异步执行完成再通知</td>
+<td>地址计算下放硬件、释放 warp；拷贝粒度大到一次搬整块 K/V tile</td>
+</tr>
+<tr>
+<td>wgmma（warpgroup MMA）</td>
+<td><code>mma.sync</code>：32 线程 warp 级，操作数从寄存器读，<strong>同步</strong>（发射即等待）</td>
+<td>128 线程 warpgroup 级，操作数可<strong>直接从 SMEM 读</strong>（SS 变体），异步 commit/wait，甚至可与后续指令交叠</td>
+<td>免掉 SMEM→寄存器的手动搬运；&quot;发射后不管&quot;给 softmax 腾出重叠窗口</td>
+</tr>
+<tr>
+<td>FP8 Tensor Core</td>
+<td>无</td>
+<td>wgmma 目标 FP8，吞吐 ×2（989→~1979 TFLOPS）</td>
+<td>同功耗同面积的算力翻倍；代价是布局限制与精度（见 5.6）</td>
+</tr>
+</tbody>
+</table>
+<p>配套机制：<strong>warp 专业化</strong>（warp 们专职化成 producer/consumer，编译器得以生成更优指令调度——这一思想 2011 年的 CUDADMA 论文就有，Hopper 硬件首次给了完整支撑）；<strong>setmaxnreg</strong>（warpgroup 间动态重分配寄存器：producer 只要一点点，剩下的让给 consumer 的 accumulator）；<strong>线程层级</strong>新增 threadblock cluster（CTA 簇，同一 GPC 内协同调度）。</p>
+<p><strong>为什么 FA2 在 Hopper 上吃不满</strong>（解读视角小结）：FA2 的 kernel 里，加载等待、地址算术、mma 发射、softmax 全挤在同一批 warp 的执行槽上——Tensor Core 等数据时全 SM 停摆，exp 跑起来时 Tensor Core 又闲着。利用率 35% 不是&quot;FA2 写得烂&quot;，而是<strong>同步算法 + 异步硬件</strong>的结构性错配。FA3 的三招分别对应三条错配：producer/consumer 分工（搬与算错开）、2-stage 流水线（softmax 与 GEMM 错开）、FP8（把 GEMM 的时间减半，同时用软件把精度补回来）。</p>
+<h3 id="53-algorithm-1warp-专业化流水线的骨架"><a class="markdownIt-Anchor" href="#53-algorithm-1warp-专业化流水线的骨架"></a> 5.3 Algorithm 1：warp 专业化流水线的骨架</h3>
+<p>论文 Algorithm 1（无块内重叠版本）的 CTA 级视图，producer 与 consumer 两条循环：</p>
+<ul>
+<li><strong>producer warpgroup</strong>：<code>setmaxnreg</code> 释放寄存器 → 发射 Q 块 TMA 加载 → 完成后 commit 通知 → 循环：等缓冲第 j%s 段被消费完 → 发射 K_j、V_j 的 TMA 加载 → commit。注意发射 TMA 不阻塞（异步），前 s 轮根本不用等（缓冲在填充）。</li>
+<li><strong>consumer warpgroup</strong>：<code>setmaxnreg</code> 领取寄存器 → 片上初始化 O=0、ℓ=0、m=-∞ → 循环：等 K_j 到 SMEM → SS-GEMM 算 S（wgmma，commit+wait）→ softmax 三行（5.1 的递推）→ 等 V_j → RS-GEMM 算 P̃V 并重缩放 O → 释放第 j%s 段缓冲给 producer → 收尾写 O 与 L。</li>
+</ul>
+<p>这就是 GPU 版的&quot;生产者-消费者 + 有界缓冲&quot;：<code>s-stage 环形 SMEM 缓冲</code> = 信号量保护的环形队列，<code>commit/wait</code> = P/V 操作。与操作系统课的互不相同之处在于：同步原语是硬件 barrier（mbarrier/bar.sync），且&quot;消费&quot;是 Tensor Core 指令。</p>
+<h3 id="54-ping-pong-调度两个-warpgroup-的-1-2-1-2-交错"><a class="markdownIt-Anchor" href="#54-ping-pong-调度两个-warpgroup-的-1-2-1-2-交错"></a> 5.4 ping-pong 调度：两个 warpgroup 的 1-2-1-2 交错</h3>
+<p><img src="assets/fig1-pingpong-scheduling.png" alt="图1：ping-pong 调度——两个 warpgroup 的 GEMM0(QK^T)/softmax/GEMM1(PV) 交错，softmax 永远落在对方 GEMM 的阴影里（原文图 1）" /></p>
+<p>动机见 §3 的吞吐账：exp 单元与 Tensor Core 是不同硬件，理想情况是 exp 恰好在 matmul 执行期间被调度。做法：用 <code>bar.sync</code> 具名 barrier 强制 &quot;WG1 的 GEMM1（本轮 PV）+ GEMM0（下轮 QK^T）&quot;先于 “WG2 的 GEMM” 发生，于是 WG1 做 softmax 时 WG2 在做 GEMM，随后角色互换——两个 consumer warpgroup 按 1→2→1→2 交替。这一调度因其次序在作者讲座（GPU Mode 第 36 讲）与社区资料中常被称作 <strong>“1-2-1-2 ping-pong schedule”</strong>（论文正文只叫 ping-pong scheduling，图 1 即其示意）。实测收益：hdim128/seqlen8192 FP16 前向 570 → 620-640 TFLOPs；且支持 MQA/GQA（沿 FA2 的做法调整索引，不在 HBM 复制 K/V）。</p>
+<h3 id="55-2-stage-wgmma-softmax-流水线寄存器双缓冲打破依赖"><a class="markdownIt-Anchor" href="#55-2-stage-wgmma-softmax-流水线寄存器双缓冲打破依赖"></a> 5.5 2-stage WGMMA-softmax 流水线：寄存器双缓冲打破依赖</h3>
+<p><img src="assets/fig2-2stage-wgmma-softmax-pipeline.png" alt="图2：2-stage WGMMA-softmax 流水线——WGMMA0(j+1)/softmax(j)/WGMMA1(j-1) 三个阶段同帧交叠，编号为迭代序号（原文图 2）" /></p>
+<p><strong>依赖为什么存在</strong>：softmax 吃第一个 GEMM（QK^T→S）的输出，第二个 GEMM（PV）吃 softmax 的输出 P̃——Algorithm 1 里第 17、21 行的两个 wait 把一切串行化。<strong>打破方式</strong>：跨轮流水线（Algorithm 2，替换 Algorithm 1 的 consumer 侧）：</p>
+<ol>
+<li>先算 Scur = Q·K_0^T（commit+wait），做第一轮 softmax；</li>
+<li>主循环（第 j 轮）：等 K_j → 发射 <strong>Snext = Q·K_j^T</strong>（commit，<strong>不等待</strong>）；等 V_{j-1} → 发射 <strong>O += P̃cur·V_{j-1}</strong>（commit，<strong>不等待</strong>）；等 Snext 的 wgmma 完成 → 对 Snext 做本轮 softmax（得 P̃next、更新 ℓ）→ 等 PV 的 wgmma 完成 → <strong>重缩放 O</strong> → 释放缓冲段 → Snext→Scur 滚动；</li>
+<li>收尾：最后一个 PV GEMM + epilogue 重缩放、写回。</li>
+</ol>
+<p>两个要点：</p>
+<ul>
+<li><strong>双缓冲的角色</strong>：Scur 服务于 softmax 与 PV GEMM，Snext 让下一个 QK^T GEMM 提前开工——两个寄存器块 + 两个异步 wgmma 在飞行中，softmax 正好填进两个 GEMM 之间的等待缝隙。</li>
+<li><strong>O 的重缩放（解读视角，对&quot;细粒度重缩放&quot;的核对）</strong>：论文原文<strong>没有</strong>&quot;每 128 列重缩放一次&quot;的字面表述（我们核对了 arXiv 当前版与 NeurIPS 收录版全文）。论文的实际机制是<strong>延迟重缩放</strong>：每次重缩放必须等 PV GEMM 完成（exp(m_old−m) 因子要乘进 O），FA3 把缩放因子以标量形式存在寄存器里跨轮携带，Algorithm 2 第 14 行在 PV wgmma 等待完成后才应用一次重缩放；3-stage 变体（Algorithm 4）更进一步，用专门的 <code>scale_o</code> 寄存器存跨轮累计缩放，把重缩放推迟到 PV 发射前。由于 FA3 典型 KV 块宽 Bc=128，“每轮对 O 重缩放一次&quot;等效于&quot;约每 128 列分数重缩放一次”——但这是结合代码（<code>softmax.rescale_o</code> 每迭代调用一次）与算法的解读，不是论文原文承诺。</li>
+</ul>
+<p><strong>3-stage 的负结果</strong>（附录 B.3，值得记住）：想把 j+2 的 WGMMA0、j+1 的 softmax、j 的 WGMMA1 三级全叠，理论更美，但 SASS 显示编译器只重叠了第一个 WGMMA（原因不明，原文直言 “It’s not clear why”），加上需要多存一份 P̃ 与 scale_o，块尺寸被迫变小——实测劣于 2-stage。教训：<strong>在 nvcc 的指令重排面前，精心设计的软件流水线不保证可编程兑现</strong>；FA3 的做法是用 SASS 反汇编验证（附录 B.2 给出了主循环的 SASS 证据：第一个 WGMMA 与 exp2/rowsum/F2FP 交叠、第二个 WGMMA 独占）。</p>
+<p><img src="assets/fig8-3stage-pipelining.png" alt="图8：3-stage 流水线示意——WGMMA0(j+2)/softmax(j+1)/WGMMA1(j) 三级交叠；实测因编译器不配合与寄存器压力反而劣于 2-stage（原文图 8）" /></p>
+<h3 id="56-fp8布局合规-块级缩放与非相干处理"><a class="markdownIt-Anchor" href="#56-fp8布局合规-块级缩放与非相干处理"></a> 5.6 FP8：布局合规、块级缩放与非相干处理</h3>
+<p><strong>布局合规（效率侧）</strong>。FP8 wgmma 只收 k-major 操作数；V 天然按 head 维连续而算法需要按序列维连续；TMA 不能顺手转置。四条路里 FA3 选了核内转置：producer warpgroup 用 LDSM/STSM（带转置模式、128 字节粒度、寄存器友好）转置 V tile，且排在先前两个 WGMMA 的阴影里执行；再用字节重排 <code>{d0 d1 d4 d5 d2 d3 d6 d7}</code>（每 8 字节复制一遍）把 FP8 wgmma 的 FP32 累加器布局变成第二个 GEMM 要求的操作数 A 布局——等价于对 P tile 做了列置换，于是让 V 转置写出匹配的行置换来配平（论文图 3/图 4 给出了两个布局的线程-元素映射）。</p>
+<p><strong>精度侧两项技术</strong>。FP8 e4m3 只有 4 位指数 + 3 位尾数，而 LLM 激活有离群值（幅度远大于其余值），逐张量缩放（一个 tensor 一个 scalar）误差大：</p>
+<ol>
+<li><strong>块级缩放</strong>：Q/K/V 各按块（Br×d 或 Bc×d）分块，每块一个 scale；FA3 天然分块运算，把块 scale 融进 S 的缩放即可，<strong>零额外计算成本</strong>；块量化本身可融进 attention 前的 rotary embedding（访存受限，不加时延）。</li>
+<li><strong>非相干处理（incoherent processing）</strong>：给 Q、K 同乘随机正交矩阵 M 再量化。因 MM^⊤ = I，有 (QM)(KM)^⊤ = QK^⊤，<strong>输出数学不变</strong>；而 QM/KM 的每个元素是原矩阵一整行的随机线性组合，离群值被&quot;摊&quot;进所有元素——量化误差随之摊平。实践取 M = diag(±1)·H（随机符号对角阵 × Hadamard 矩阵），用快速 Walsh-Hadamard 变换 O(d log d) 完成，同样可融合进 rotary embedding。思想出处是 QuIP#/QuIP（Chee et al.、Tseng et al.，论文自引）。</li>
+</ol>
+<p><strong>与 11 篇 QuaRot 的呼应</strong>（解读视角）：QuaRot 用&quot;计算不变性 + Hadamard 旋转&quot;给 4bit LLM 推理移除离群值（在线旋转逐层嵌入网络），FA3 把同款武器搬进了<strong>注意力算子内部</strong>处理 FP8 量化——一处是模型级 PTQ 管线，一处是 kernel 级临时变换，但数学内核完全同源：<strong>用随机正交变换把&quot;少数大值&quot;打散成&quot;普遍中值&quot;，让低精度格式的量化噪声均匀化</strong>。读完 11 篇再看本文 5.6，会发现&quot;离群值-旋转-摊平&quot;是 2024 年量化领域反复出现的同一母题。</p>
+<h2 id="6-实验证据复盘"><a class="markdownIt-Anchor" href="#6-实验证据复盘"></a> 6. 实验证据复盘</h2>
+<h3 id="61-基准设置附录-c1-复述核对"><a class="markdownIt-Anchor" href="#61-基准设置附录-c1-复述核对"></a> 6.1 基准设置（附录 C.1 复述核对）</h3>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU</td>
+<td>H100 80GB SXM5（700W），时钟<strong>定频 1830 MHz</strong>（989 TFLOPS FP16 理论峰值的折算基准），重复 100 次取均值</td>
+</tr>
+<tr>
+<td>软件</td>
+<td>CUDA 12.3、cuDNN 9.1.1.17、CUTLASS 3.5、FlashAttention 2.5.8、Triton nightly（2024-04）、PyTorch 2.3.0</td>
+</tr>
+<tr>
+<td>形状</td>
+<td>seqlen ∈ {512, 1k, …, 16k}，batch 凑总 tokens = 16k；hidden 2048 → hdim 64/128/256 对应 32/16/8 头</td>
+</tr>
+<tr>
+<td>FLOPs 口径</td>
+<td>前向 = 4·seqlen²·hdim·nheads（QK^T 与 PV 各 2·N²d）；因果掩码 ÷2（约一半分数不计算）；反向 = 前向 × 2.5（反向 5 个 matmul 对前向 2 个）</td>
+</tr>
+<tr>
+<td>FP8</td>
+<td>seqlen ∈ {512, 1024, 2048, 4224, 8448, 16896}（≥4k 时取 132 的倍数，对齐 SM 数避免 wave quantization）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="62-fp16bf16-前向原文图-5图上读数为约值"><a class="markdownIt-Anchor" href="#62-fp16bf16-前向原文图-5图上读数为约值"></a> 6.2 FP16/BF16 前向（原文图 5，图上读数为约值）</h3>
+<p><img src="assets/fig5-fwd-speed-fp16-h100.png" alt="图5：FP16/BF16 前向速度六联图——非因果/因果 × hdim 64/128/256，FA3（紫）在全部设置下领先（原文图 5）" /></p>
+<table>
+<thead>
+<tr>
+<th>设置（非因果，16k）</th>
+<th>标准实现</th>
+<th>FA2</th>
+<th>cuDNN</th>
+<th>FA3</th>
+<th>FA3/FA2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>hdim 64</td>
+<td>OOM</td>
+<td>329</td>
+<td>462</td>
+<td><strong>497</strong></td>
+<td>1.51×</td>
+</tr>
+<tr>
+<td>hdim 128</td>
+<td>OOM</td>
+<td>370</td>
+<td>539</td>
+<td><strong>640</strong></td>
+<td>1.73×</td>
+</tr>
+<tr>
+<td>hdim 256</td>
+<td>—</td>
+<td>328</td>
+<td>580</td>
+<td><strong>756</strong></td>
+<td>2.31×</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>论文口径：FA3 前向对 FA2 <strong>1.5-2.0×</strong>、对 Triton 版 FA2 最高 1.5×、对标准实现最高 <strong>3-16×</strong>；<strong>最高 740 TFLOPs/s = 75% 利用率</strong>（图上 hdim256 长序列读数 736-756）。</li>
+<li>对 cuDNN：<strong>seqlen ≥ 1k 后 FA3 全面反超</strong>（短序列 cuDNN 仍略优）。</li>
+<li>值得注意的细节（解读视角）：FA2 在 hdim256 并未因算术密度更大而变快（仍 ~330 TFLOPs/s），而 FA3 随头维增大持续逼近峰值（756，倍数拉开到 ~2.3×）——大 tile 正是 TMA/wgmma 异步供给的用武之地；倍数区间的中低段（1.5×）则出现在 hdim 64/128 的短序列处。</li>
+</ul>
+<h3 id="63-fp16bf16-反向原文图-6"><a class="markdownIt-Anchor" href="#63-fp16bf16-反向原文图-6"></a> 6.3 FP16/BF16 反向（原文图 6）</h3>
+<p><img src="assets/fig6-bwd-speed-fp16-hdim128.png" alt="图6：FP16 反向速度（hdim 128）——FA3 561 vs FA2 322 vs cuDNN 518 @16k（原文图 6b）" /></p>
+<p>反向对 FA2 <strong>1.5-1.75×</strong>（图 6b：16k 处 FA3 561 vs FA2 322 TFLOPs，约 1.74×）。反向的 warp 专业化多一个角色：<strong>dQ-writer warp</strong>——每个 CTA 只算局部 dQ，需要对全局 dQ 做原子累加，独立 warp + 异步写避免阻塞 MMA（附录 B.1，Algorithm 3）。</p>
+<h3 id="64-fp8-前向原文图-7-与附录图-9"><a class="markdownIt-Anchor" href="#64-fp8-前向原文图-7-与附录图-9"></a> 6.4 FP8 前向（原文图 7 与附录图 9）</h3>
+<p><img src="assets/fig7-fwd-speed-fp8-hdim256-noncausal.png" alt="图7：FP8 前向（hdim 256，非因果）——cuDNN 最高 1171 TFLOPs/s，FA3 1139，逼近 1.2 PFLOPs/s（原文图 7a）" /></p>
+<ul>
+<li><strong>绝对值</strong>：FA3 FP8 最高 <strong>1139 TFLOPs/s</strong>（16k、hdim256、非因果，图上读数），论文口径&quot;接近 1.2 PFLOPs/s&quot;——约为 FP16 的 1.5-1.7×（理论上限 2×，未能吃满）。</li>
+<li><strong>对 cuDNN 的分形状结论</strong>（原文脚注 2 的精确表述）：hdim 64 <strong>FA3 领先</strong>（图 9c：16k 处 FA3 613 vs cuDNN 431）；hdim 128/256 非因果<strong>打平</strong>、因果<strong>落后</strong>（图 9d：16k 处 FA3 901 vs cuDNN 922）。</li>
+<li>原因（论文脚注 10 自认）：FP16 FA3 有 persistent kernel + 负载均衡调度，<strong>FP8 FA3 没有</strong>——短序列 + 因果掩码时负载不均、wave quantization 吃掉收益，恰是 cuDNN 的强项。</li>
+</ul>
+<p><img src="assets/fig9-fp8-fwd-noncausal-hdim64.png" alt="图9：FP8 前向对照（左：hdim 64 非因果，FA3 领先 cuDNN；右：hdim 128 因果，cuDNN 反超 FA3）（原文图 9c/9d）" /></p>
+<p><img src="assets/fig9-fp8-fwd-causal-hdim128.png" alt="图9d：FP8 前向（hdim 128，因果）——cuDNN 922 vs FA3 901 @16k，FA3 在因果 + FP8 场景仍落后 cuDNN（原文图 9d）" /></p>
+<h3 id="65-消融两项异步技术各自贡献几何原文-table-2-复述"><a class="markdownIt-Anchor" href="#65-消融两项异步技术各自贡献几何原文-table-2-复述"></a> 6.5 消融：两项异步技术各自贡献几何（原文 Table 2 复述）</h3>
+<p>固定 {batch, seqlen, nheads, hdim} = {4, 8448, 16, 128}，非因果 FP16：</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>耗时</th>
+<th>TFLOPs/s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FlashAttention-3（全量：warp 专业化 + 2-stage 流水线）</td>
+<td>3.538 ms</td>
+<td><strong>661</strong></td>
+</tr>
+<tr>
+<td>仅 warp 专业化（去掉 GEMM-softmax 流水线）</td>
+<td>4.021 ms</td>
+<td>582</td>
+</tr>
+<tr>
+<td>仅 GEMM-softmax 流水线（去掉 warp 专业化）</td>
+<td>4.105 ms</td>
+<td>570</td>
+</tr>
+</tbody>
+</table>
+<p>两个组件<strong>各自</strong>带来 ~10-16% 的增益、可叠加（570 → 661，约 1.16×）；论文正文引用的另一组数字是 ping-pong 单项 570→620-640。结论：异步不是单一魔法，而是分工（warp 专业化）与交叠（流水线）两个正交杠杆。</p>
+<h3 id="66-数值误差原文-table-3-复述"><a class="markdownIt-Anchor" href="#66-数值误差原文-table-3-复述"></a> 6.6 数值误差（原文 Table 3 复述）</h3>
+<p>误差构造（模拟 LLM 离群激活）：Q/K/V 元素 ~ N(0,1)，另外 <strong>0.1%</strong> 的元素叠加独立 N(0,10²) 项；以 FP64 参考实现为基准测 RMSE：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>RMSE</th>
+<th>相对基线</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标准实现 FP16</td>
+<td>3.2e-4</td>
+<td>1×（基线）</td>
+</tr>
+<tr>
+<td>FA2 FP16</td>
+<td>1.9e-4</td>
+<td>1.7× 更优</td>
+</tr>
+<tr>
+<td><strong>FA3 FP16</strong></td>
+<td><strong>1.9e-4</strong></td>
+<td>1.7× 更优（与 FA2 持平）</td>
+</tr>
+<tr>
+<td>标准实现 FP8（逐张量缩放，softmax 中间量 FP16）</td>
+<td>2.4e-2</td>
+<td>1×（基线）</td>
+</tr>
+<tr>
+<td><strong>FA3 FP8（块缩放 + 非相干处理）</strong></td>
+<td><strong>9.1e-3</strong></td>
+<td><strong>2.6× 更优</strong></td>
+</tr>
+<tr>
+<td>FA3 FP8 去掉块级缩放</td>
+<td>9.3e-3</td>
+<td>与全量接近（本设置下贡献小）</td>
+</tr>
+<tr>
+<td>FA3 FP8 去掉非相干处理</td>
+<td>2.4e-2</td>
+<td><strong>全部贡献来自非相干处理</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>FP16 侧 FA3 与 FA2 同为 1.9e-4 且优于标准实现：中间量（softmax 重缩放）全程 FP32 的红利。</li>
+<li>FP8 侧的诚实发现：在这组 0.1% 离群值的合成分布上，<strong>2.6× 几乎全部来自非相干处理</strong>（去掉它误差回到 2.4e-2），块级缩放只贡献 9.1e-3 vs 9.3e-3——离群值是主要矛盾，摊平离群值是主要手段（解读视角：这也解释了为什么 QuaRot/QuIP# 一系都在押注旋转）。</li>
+</ul>
+<h3 id="67-哪些结论被后续验证-修正解读视角均已查证"><a class="markdownIt-Anchor" href="#67-哪些结论被后续验证-修正解读视角均已查证"></a> 6.7 哪些结论被后续验证 / 修正（解读视角，均已查证）</h3>
+<ol>
+<li><strong>&quot;Hopper 需要算法-硬件协同设计&quot;成为共识</strong>：cuDNN 9 的注意力 kernel、TensorRT-LLM、vLLM/SGLang 的 Hopper 后端全部走向 warp 专业化 + TMA + wgmma 路线。</li>
+<li><strong>cuDNN 的追赶是真威胁</strong>：论文里 cuDNN 9.1 已在 FP8 因果、短序列上反超（FA3 自认缺 persistent kernel）；到 FA4 时代，cuDNN 9.13 已是官方对比基线。</li>
+<li><strong>Blackwell 上的演进（FA4）</strong>：Tri Dao 等于 2025 年中预告、2026-03 发表 FlashAttention-4（arXiv 2603.05451）：Blackwell 的 MMA tile 扩到 128×128、累加器进 TMEM（256 KB/SM）、完全异步 MMA，Hopper 的 wgmma 寄存器瓶颈不复存在，但非矩阵乘（softmax/exp）占比反升——FA4 用软件多项式逼近 exp（FMA 单元执行）+ 条件跳过 softmax 重缩放 + 2-CTA MMA 分摊 SMEM 流量，B200 FP8 达 ~1613 TFLOPs/s（71% 利用率），对 cuDNN 9.13 最高 1.3×。</li>
+<li><strong>FP8 注意力的精度风险有独立文献</strong>：Golden et al. “Is Flash Attention Stable?”（arXiv 2405.02803，本文引用 [21]）系统测量了 FP8/BF16 attention 的训练不稳定性——低精度注意力不是免费的，FA3 的 2.6× 误差改善是对这一风险的工程回应。</li>
+<li><strong>工程采用广泛但分层</strong>：FA3 已进 vLLM（Hopper 上自动选择 FA3 后端，经 vllm-flash-attention 分发版）与 SGLang（Hopper + CUDA 12.3+ 默认 fa3 后端，支持 FP8 attention）；PyTorch 官方博客 2024-07 发文介绍 FA3；Hugging Face kernels 库提供 flash-attn3 直接调用。但 FA2 仍是跨架构默认（Ampere/Ada/ROCm），FA3 局限 Hopper。</li>
+</ol>
+<h2 id="7-开源仓库导读"><a class="markdownIt-Anchor" href="#7-开源仓库导读"></a> 7. 开源仓库导读</h2>
+<p>仓库：<a target="_blank" rel="noopener" href="https://github.com/Dao-AILab/flash-attention">Dao-AILab/flash-attention</a>（<strong>BSD-3-Clause</strong>）。FA1/FA2 在 <code>src/</code> 与 <code>csrc/</code>（Python 接口 <code>flash_attn_func / flash_attn_qkvpacked_func / flash_attn_with_kvcache</code>）；<strong>FA3 是 hopper/ 子目录下的独立 beta 包</strong>（README 原话：“This is a beta release for testing / benchmarking before we integrate that with the rest of the repo”）。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">flash-attention/</span><br><span class="line">├── src/  csrc/              # FA1/FA2（Ampere/Ada/Hopper/ROCm，接口最全）</span><br><span class="line">├── hopper/                  # FA3（仅 Hopper）——2025-11 核实的主要文件：</span><br><span class="line">│   ├── flash_attn_interface.py     # Python 接口：flash_attn_func / flash_attn_varlen_func /</span><br><span class="line">│   │                               #   flash_attn_with_kvcache（含 Q/K/V descale、block table 分页支持）</span><br><span class="line">│   ├── flash_api.cpp               # C++ 绑定与参数检查</span><br><span class="line">│   ├── mainloop_fwd_sm90_tma_gmma_ws.hpp  # 前向主循环：producer/consumer 流水线、</span><br><span class="line">│   │                               #   warp_scheduler_barrier_sync/arrive（= ping-pong 的 bar.sync）、</span><br><span class="line">│   │                               #   IntraWGOverlap 开关、softmax.rescale_o 延迟重缩放</span><br><span class="line">│   ├── softmax.h                   # 在线 softmax（exp2 基、跨轮 scores_scale）</span><br><span class="line">│   ├── mainloop_bwd_sm90_tma_gmma_ws.hpp  # 反向主循环（dQ-writer 角色）</span><br><span class="line">│   ├── tile_scheduler.hpp          # persistent kernel 的 tile 调度/负载均衡</span><br><span class="line">│   ├── paged_kv.h  mask.h  seqlen.h  rotary.h  packing...</span><br><span class="line">│   ├── benchmark_attn.py  test_flash_attn.py  # 基准与正确性测试</span><br><span class="line">│   └── setup.py                    # 独立包 flash-attn-3</span><br><span class="line">├── usage.md                 # 谁在用 FA 的不完整清单</span><br><span class="line">└── LICENSE                  # BSD-3-Clause</span><br></pre></td></tr></table></figure>
+<p><strong>最小跑通路径</strong>（README 核实）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 要求：H100/H800，CUDA &gt;= 12.3（官方推荐 12.8+）</span></span><br><span class="line"><span class="built_in">cd</span> hopper</span><br><span class="line">python setup.py install          <span class="comment"># 或 uv pip install --no-build-isolation flash-attn-3</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> flash_attn_3 <span class="keyword">import</span> flash_attn_interface <span class="keyword">as</span> fa3</span><br><span class="line"></span><br><span class="line">out, lse = fa3.flash_attn_func(q, k, v, causal=<span class="literal">True</span>)   <span class="comment"># FP16/BF16 前向；FP8 传 q_descale/k_descale/v_descale</span></span><br></pre></td></tr></table></figure>
+<p><strong>能力边界</strong>（README 核实）：FA3 提供 <strong>FP16/BF16 前向+反向、FP8 仅前向</strong>；FA2 则覆盖全部头维（≤256）、causal/sliding-window/ALiBi/dropout/softcapping/MQA/GQA/分页 KV 等全量变体并支持 ROCm。选择逻辑很简单：Hopper 专用、要 FP8 → FA3；其他一切 → FA2。</p>
+<p><strong>代码里找论文概念</strong>（解读视角，对照 §5 的三招）：</p>
+<ul>
+<li>warp 专业化与 ping-pong：<code>mainloop_fwd_sm90_tma_gmma_ws.hpp</code> 里 <code>warp_scheduler_barrier_sync()/arrive()</code> 封装了具名 <code>bar.sync</code>（<code>named_barrier.hpp</code> 的 FwdNamedBarriers），两个 consumer warpgroup 由此交替——论文图 1 的代码实体。</li>
+<li>2-stage 流水线与延迟重缩放：同文件中 <code>softmax.rescale_o(tOrO, scores_scale)</code> 每迭代调用一次、<code>scores_scale</code> 跨轮携带（Algorithm 2 第 14 行的落地）。</li>
+<li>FP8 布局改造：<code>flash::permute_Aregs_fp8</code>（论文的字节重排）、V 核内转置（LDSM/STSM）与 <code>V_colmajor</code> 开关。</li>
+<li>3-stage 的教训没有进主路径——当前代码的 <code>IntraWGOverlap</code> 即 2-stage 的开关系数。</li>
+</ul>
+<p><strong>生态现状</strong>：PyTorch 官方博客（2024-07）专题介绍 FA3 及其 FP8；vLLM 在 Hopper 上自动选择 FA3 后端（内嵌 vllm-flash-attention 分发版）；SGLang 自 2025-03 起 FA3 后端全功能化（含 FP8），Hopper + CUDA 12.3+ 时默认 <code>--attention-backend fa3</code>；Hugging Face <code>kernels</code> 库提供 <code>kernels-community/flash-attn3</code> 免编译调用。至此 06 篇 vLLM 的 attention 后端清单闭环：FlashAttention-2/3、FlashInfer、Triton、TRTLLM-GEN。</p>
+<h2 id="8-局限与争议"><a class="markdownIt-Anchor" href="#8-局限与争议"></a> 8. 局限与争议</h2>
+<p><strong>论文自认的局限</strong>（§5 + 脚注 10）：① 未针对 LLM <strong>推理</strong>优化（decode 阶段 GEMV 形态、KV cache 读取是另一套瓶颈）；② FP8 kernel 没有 persistent kernel 设计（FP16 有），这直接解释了 FP8 在短序列 + 因果掩码下输给 cuDNN；③ 低精度注意力在<strong>大规模训练</strong>中的影响未研究。</p>
+<p><strong>社区视角的边界与争议</strong>（均已查证）：</p>
+<ol>
+<li><strong>适用面窄：仅 Hopper</strong>。FA3 依赖 wgmma/TMA/setmaxnreg，官方要求 H100/H800、CUDA ≥ 12.3——A100（仍是存量主力）、Ada 消费卡、AMD ROCm 全部只能用 FA2。硬件特定的协同设计换来极致性能，也牺牲了可移植性（论文脚注 1 自辩：算法适用于任何有足够异步执行与低精度能力的架构——但代码不会自动跟上去）。</li>
+<li><strong>功能覆盖在 2024-07 发布时明显少于 FA2</strong>：FP8 仅前向、变体支持不全；此后 hopper/ 目录持续演进（当前代码已含 local/sliding-window 掩码、softcapping、分页 KV、GQA/MQA、MLA decode kernel 等），读旧解读文章要注意版本时效。</li>
+<li><strong>cuDNN 9 的后发追赶</strong>：论文自己把 cuDNN 9.1 作为基线并承认短序列/FP8 部分场景落后；NVIDIA 随后在 cuDNN 9.x 持续强化 attention kernel（其内核与 CUTLASS/CuTe 同源），到 FA4 论文时代 cuDNN 9.13 已是与 FA4 对比的官方基线（FA4 对其最高 1.3×）。&quot;开源 kernel vs 厂商闭源库&quot;的竞速还在继续，且厂商有最新硬件的先发优势。</li>
+<li><strong>编译器不可控是真实的工程痛点</strong>：3-stage 流水线的失败（§5.5）暴露了 nvcc 指令重排对精细软件流水线的破坏——FA3 用 SASS 反汇编事后验证而非编译器指令约束；这也是随后 kernel 工程（含 FA4）更依赖 CUTLASS/CuTe 抽象与手写 PTX 的原因之一。</li>
+<li><strong>FP8 注意力的精度争议未终结</strong>：FA3 的 2.6× 是相对&quot;逐张量缩放 + FP16 softmax 中间量&quot;基线的相对改善，RMSE 绝对值 9.1e-3 仍比 FP16 的 1.9e-4 高约 50 倍；Golden et al.（2024）指出 FP8 attention 在训练中的稳定性风险与序列/头部维度相关。&quot;FP8 训练敢不敢全开 attention&quot;至今是实践分歧点（各家 FP8 训练配方多对 attention 保留更高精度或依赖 FA3 式的误差控制）。</li>
+<li><strong>Blackwell 时代的三点转向</strong>（FA4，2026-03）：MMA 完全异步化 + TMEM 使 FA3 的 wgmma 寄存器双缓冲不再必要；非矩阵乘（softmax/exp）占比因 MMA 提速而进一步恶化，FA4 用 FMA 单元软件模拟 exp、条件跳过重缩放；backward 的原子加瓶颈用 2-CTA MMA + TMEM 化解。Hopper 时代的方法论（warp 专业化、软件流水线）被继承，具体机制全部换代——<strong>读 FA3 的价值在方法论而非可迁移的代码细节</strong>（解读视角）。</li>
+</ol>
+<h2 id="9-与本知识库的衔接"><a class="markdownIt-Anchor" href="#9-与本知识库的衔接"></a> 9. 与本知识库的衔接</h2>
+<h3 id="91-系列对照加速三层次之算子级-vs-系统级"><a class="markdownIt-Anchor" href="#91-系列对照加速三层次之算子级-vs-系统级"></a> 9.1 系列对照：加速三层次之算子级 vs 系统级</h3>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>06 · vLLM / PagedAttention（系统级）</th>
+<th>12 · FlashAttention-3（算子级）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>优化对象</td>
+<td>KV cache 的<strong>显存管理与调度</strong>（引擎层：block table、continuous batching、抢占）</td>
+<td>单个 attention kernel 的<strong>微架构利用率</strong>（SM 内：TMA/wgmma/softmax/FP8）</td>
+</tr>
+<tr>
+<td>面对的瓶颈</td>
+<td>显存碎片与过预留浪费 60-80% → batch 上不去</td>
+<td>利用率 35%：同步算法 vs 异步硬件的结构性错配</td>
+</tr>
+<tr>
+<td>收益来源</td>
+<td>KV 有效利用率 20.4-38.2% → 96.3%，省出的显存全换成并发</td>
+<td>TFLOPs/s：FP16 ~350 → 740（1.5-2.0×），FP8 接近 1.2 PFLOPs/s</td>
+</tr>
+<tr>
+<td>典型收益倍数</td>
+<td>吞吐 2-4×（vs Orca/FasterTransformer，serving 场景）</td>
+<td>kernel 层 1.5-2.0×（FP16）、~2×（FP8）；vs 标准实现 3-16×</td>
+</tr>
+<tr>
+<td>数学等价性</td>
+<td>分页只改访存布局，与标准注意力精确等价</td>
+<td>FP16 精确等价 + FP32 中间量更稳；FP8 是<strong>有损</strong>近似（2.6× 误差控制）</td>
+</tr>
+<tr>
+<td>相互正交性</td>
+<td><strong>完全正交、可叠加</strong>：PagedAttention 决定&quot;数据放哪、谁跟谁算&quot;，FA3 决定&quot;一块数据算多快&quot;——vLLM 在 H100 上默认调用的正是 FA3 后端，SGLang 亦然</td>
+<td></td>
+</tr>
+<tr>
+<td>一句话类比（解读视角）</td>
+<td>给 attention 的&quot;内存&quot;装上 OS 虚拟内存</td>
+<td>给 attention 的&quot;执行&quot;装上超标量流水线</td>
+</tr>
+</tbody>
+</table>
+<p>（加速第三层次&quot;算法级&quot;——投机解码少算 token——按系列规划留给后续批次，届时可与 06/12 合成完整对照。）</p>
+<h3 id="92-文件级交叉引用"><a class="markdownIt-Anchor" href="#92-文件级交叉引用"></a> 9.2 文件级交叉引用</h3>
+<table>
+<thead>
+<tr>
+<th>主题</th>
+<th>本库文件</th>
+<th>衔接点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>在线 softmax 的推导与手写实现</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 3-CUDA 与算子优化入门到实战/教程/第3周-融合算子与FlashAttention拆解.md</code></td>
+<td>本文 §5.1 的公式在该教程&quot;1.3 FlashAttention：在线 softmax 推导（必须闭卷）&quot;有可运行版本；读完本文回头看 FA3 只是给同一数据流装了异步骨架</td>
+</tr>
+<tr>
+<td>GPU 硬件模型与访存层级</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 3-CUDA 与算子优化入门到实战/教程/第1周-GPU硬件模型与CUDA编程模型.md</code></td>
+<td>本文 Table 1 的 GMEM/SMEM/RMEM 层级与该教程&quot;1.2 访存层级（必须背下的数字级直觉）&quot;同构；Roofline 判断瓶颈的方法直接适用于 §3 的吞吐账</td>
+</tr>
+<tr>
+<td>GEMM 优化与 Tensor Core</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 3-CUDA 与算子优化入门到实战/教程/第2周-MatMul优化三阶.md</code></td>
+<td>wgmma 是该教程 GEMM 分块/流水线思想的 Hopper 指令级落地；ping-pong 调度原型即 CUTLASS 的 warp-specialized GEMM</td>
+</tr>
+<tr>
+<td>引擎侧如何消费 FA3</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/教程/第1周-KVCache与PagedAttention实现层.md</code></td>
+<td>PagedAttention 的分块 KV 布局如何喂给 FA3 的 varlen/分页接口（<code>flash_attn_with_kvcache</code> 支持 block table）</td>
+</tr>
+<tr>
+<td>调度与后端选择</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/教程/第5-6周-单引擎调优方法论与复盘.md</code></td>
+<td>vLLM/SGLang 在 Hopper 上选择 FA3 后端、FP8 attention 开关的调优实践</td>
+</tr>
+<tr>
+<td>数据并行的 CPU 直觉</td>
+<td><code>/home/yyl/ObsidianLibraries/C++进阶/03-SIMD与向量化.md</code></td>
+<td>&quot;标量 → AVX2 向量化&quot;与&quot;mma.sync → wgmma&quot;是同构升级：更宽的寄存器通道 + 异步化；SIMD 教程里的对齐/带宽账是 TMA 搬运效率直觉的 CPU 版</td>
+</tr>
+<tr>
+<td>异步执行思想的软件源头</td>
+<td><code>/home/yyl/ObsidianLibraries/操作系统/07-中断与系统调用深入.md</code></td>
+<td>producer/consumer + 环形缓冲 + barrier = 中断上下半部思想的 GPU 版：快单元（Tensor Core）不被慢路径（访存等待）阻塞，靠异步提交/完成通知解耦</td>
+</tr>
+<tr>
+<td>同系列量化对照</td>
+<td><code>/home/yyl/ObsidianLibraries/论文解读/11-QuaRot/解读报告.md</code></td>
+<td>§5.6 非相干处理与 QuaRot 的 Hadamard 旋转同源（模型级 PTQ vs 算子级临时变换），先读 11 篇再看本文 FP8 一节事半功倍</td>
+</tr>
+</tbody>
+</table>
+<h2 id="10-面试视角"><a class="markdownIt-Anchor" href="#10-面试视角"></a> 10. 面试视角</h2>
+<p><strong>Q1：FA2 在 H100 上为什么只有 35% 利用率？FA3 的三招分别打哪个瓶颈？</strong><br />
+答题要点：① FA2 是 Ampere 同步模型（cp.async + mma.sync），加载/计算串行、softmax 与 GEMM 串行、FP8 没用上；② 三招对应三个错配：warp 专业化（TMA 硬件拷贝单元 vs 计算单元分工）、2-stage 流水线 + ping-pong（softmax 的 exp 单元 3.9 TFLOPS vs matmul 989 TFLOPS，hdim128 时 exp 可占 50% 周期）、FP8 + 误差控制（Tensor Core 吞吐 ×2）；③ 消融数字：570 → 661 TFLOPs，两个组件各 ~10-16%。追问点：为什么 exp 吞吐账要按&quot;hdim128 时 matmul FLOPS 是 exp 的 512 倍、吞吐差 256 倍&quot;算。</p>
+<p><strong>Q2：TMA 和 wgmma 相比 Ampere 的 cp.async / mma.sync 到底新在哪？</strong><br />
+要点：TMA——单线程描述批量多维拷贝、地址计算下放硬件、异步完成通知（cp.async 是每线程发自己的拷贝）；wgmma——128 线程 warpgroup 粒度、操作数直接从 SMEM 读（省一次 SMEM→寄存器搬运）、异步 commit/wait（mma.sync 同步阻塞）；配套 setmaxnreg 让 producer 释放寄存器给 consumer。追问：SS/RS GEMM 前缀含义（第一操作数来自 SMEM 还是寄存器）；为什么&quot;异步&quot;是 softmax 重叠的前提。</p>
+<p><strong>Q3：softmax 为什么难与 GEMM 重叠？FA3 用什么打破依赖？</strong><br />
+要点：块内两条硬依赖——softmax 吃 QK^T 的输出 S，PV GEMM 吃 softmax 的输出 P̃，不跨轮缓冲就只能串行 wait；FA3 用寄存器双缓冲（Scur/Snext）把第 j 轮 softmax 与第 j-1 轮 PV GEMM 交叠，配合 wgmma 的 commit-but-not-wait；O 的重缩放依赖 PV 完成，故以标量缩放因子跨轮携带、每迭代应用一次（典型 KV 块 128 列一次）；warpgroup 之间再用 bar.sync 做 ping-pong（社区称 1-2-1-2）。追问：3-stage 为什么失败（编译器重排不可控 + 寄存器压力）；怎么验证流水线真的发生了（SASS 分析）。</p>
+<p><strong>Q4：FP8 注意力的误差从哪来？块级缩放和非相干处理各起什么作用？</strong><br />
+要点：误差源——e4m3 只有 3 位尾数 + LLM 离群激活（0.1% 元素可大 10 倍），逐张量缩放顾此失彼；块级缩放——每块一个 scale、融入 S 的缩放零计算成本（本组实验贡献小：9.1e-3 vs 9.3e-3）；非相干处理——Q、K 同乘随机正交阵 M（diag(±1)·Hadamard，O(d log d)），(QM)(KM)^⊤ = QK^⊤ 输出不变、离群值被摊平（本组实验 2.6× 全部来自它）；可融合进 rotary embedding 不加时延。追问：与 QuaRot 的 Hadamard 旋转什么关系（同源思想，模型级 vs 算子级）；FP8 FA3 与 FA2 FP16 的 RMSE 差多少（9.1e-3 vs 1.9e-4，约 50×，低精度注意力训练风险仍是争议）。</p>
+<p><strong>Q5：FA3 的局限是什么？如果面试官追问&quot;Blackwell 上还适用吗&quot;？</strong><br />
+要点：仅 Hopper（H100/H800 + CUDA ≥ 12.3），Ampere/Ada/ROCm 用 FA2；FP8 仅前向；发布初期变体少于 FA2（后逐步补齐）；FP8 无 persistent kernel 导致短序列+因果落后 cuDNN；没做 decode/推理优化。Blackwell 转向：MMA 写 TMEM 完全异步、128×128 tile、exp 软件模拟、条件重缩放——FA3 的具体机制不迁移，但&quot;warp 专业化 + 软件流水线 + 算法-硬件协同设计&quot;的方法论延续到 FA4（B200 FP8 ~1613 TFLOPs/s，对 cuDNN 9.13 最高 1.3×）。</p>
+<hr />
+<p><em>上一篇：11 · QuaRot｜下一篇：无（本系列第 12 篇）</em></p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87/" rel="tag"># 论文</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-11-QuaRot-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="prev" title="QuaRot · 解读报告">
+                  <i class="fa fa-angle-left"></i> QuaRot · 解读报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/llama.cpp%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%95%99%E7%A8%8B-README/" rel="next" title="llama.cpp推理引擎教程 · 学习路线总览">
+                  llama.cpp推理引擎教程 · 学习路线总览 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

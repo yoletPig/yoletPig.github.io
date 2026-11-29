@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="本篇是「论文解读」系列第 06 篇，方向：加速。所有数字均与 arXiv 2309.06180（SOSP 2023）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注&#39;解读视角&#39;的内容为本文推断。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="vLLM-PagedAttention · 解读报告">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="本篇是「论文解读」系列第 06 篇，方向：加速。所有数字均与 arXiv 2309.06180（SOSP 2023）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注&#39;解读视角&#39;的内容为本文推断。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-memory-layout-throughput.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig5-pagedattention-blockwise.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig2-kvcache-waste-breakdown.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig3-fragmentation-existing-systems.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig4-vllm-architecture.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig6-block-table.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig7-parallel-sampling-cow.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig8-beam-search-sharing.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig9-basic-sampling-throughput.png">
+<meta property="og:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig10-batched-requests-bars.png">
+<meta property="article:published_time" content="2026-09-09T09:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.803Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="教程">
+<meta property="article:tag" content="论文">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/assets/fig1-memory-layout-throughput.png">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/","path":"2026/09/09/论文解读-06-vLLM-PagedAttention-解读报告/","title":"vLLM-PagedAttention · 解读报告"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>vLLM-PagedAttention · 解读报告 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#06-vllm-pagedattention-%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB%E6%8A%8A%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F%E7%9A%84%E8%99%9A%E6%8B%9F%E5%86%85%E5%AD%98%E6%90%AC%E8%BF%9B-kv-cache"><span class="nav-number">1.</span> <span class="nav-text"> 06 · vLLM &#x2F; PagedAttention 深度解读：把操作系统的虚拟内存搬进 KV cache</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%AE%BA%E6%96%87%E6%A1%A3%E6%A1%88"><span class="nav-number">1.1.</span> <span class="nav-text"> 1. 论文档案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%80%9F%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text"> 2. 速览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E8%83%8C%E6%99%AF%E4%B8%8E%E5%8A%A8%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text"> 3. 背景与动机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%A0%B8%E5%BF%83%E5%88%9B%E6%96%B0%E6%8B%86%E8%A7%A3"><span class="nav-number">1.4.</span> <span class="nav-text"> 4. 核心创新拆解</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-pagedattention%E5%85%81%E8%AE%B8-kv-cache-%E9%9D%9E%E8%BF%9E%E7%BB%AD%E5%AD%98%E6%94%BE%E7%9A%84%E6%B3%A8%E6%84%8F%E5%8A%9B%E7%AE%97%E6%B3%95"><span class="nav-number">1.4.1.</span> <span class="nav-text"> 4.1 PagedAttention：允许 KV cache 非连续存放的注意力算法</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#42-%E5%88%86%E9%A1%B5-kv-cache-%E7%AE%A1%E7%90%86%E5%99%A8block-table-%E5%B0%B1%E6%98%AF%E9%A1%B5%E8%A1%A8"><span class="nav-number">1.4.2.</span> <span class="nav-text"> 4.2 分页 KV cache 管理器：block table 就是页表</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#43-%E5%9D%97%E7%B2%92%E5%BA%A6%E5%85%B1%E4%BA%AB%E5%BC%95%E7%94%A8%E8%AE%A1%E6%95%B0-copy-on-write"><span class="nav-number">1.4.3.</span> <span class="nav-text"> 4.3 块粒度共享：引用计数 + copy-on-write</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#44-%E7%B3%BB%E7%BB%9F%E5%B1%82fcfs-all-or-nothing-%E6%8A%A2%E5%8D%A0swap-%E4%B8%8E-recompute-%E5%8F%8C%E6%81%A2%E5%A4%8D"><span class="nav-number">1.4.4.</span> <span class="nav-text"> 4.4 系统层：FCFS + all-or-nothing 抢占，swap 与 recompute 双恢复</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E6%96%B9%E6%B3%95%E7%BB%86%E8%8A%82"><span class="nav-number">1.5.</span> <span class="nav-text"> 5. 方法细节</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E6%A0%B8%E5%BF%83%E6%98%A0%E5%B0%84os-%E8%99%9A%E6%8B%9F%E5%86%85%E5%AD%98-pagedattention-%E9%80%90%E6%A6%82%E5%BF%B5%E5%AF%B9%E7%85%A7%E6%9C%AC%E6%96%87%E6%9C%80%E6%9C%89%E6%95%99%E5%AD%A6%E4%BB%B7%E5%80%BC%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 5.1 核心映射：OS 虚拟内存 ↔ PagedAttention 逐概念对照（本文最有教学价值的部分）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-%E5%85%AC%E5%BC%8F%E5%85%A8%E9%83%A8%E4%BB%8E%E5%8E%9F%E6%96%87%E9%87%8D%E5%86%99%E5%8E%9F%E6%96%87%E5%BC%8F-14"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 5.2 公式（全部从原文重写，原文式 1–4）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#53-kv-cache-%E5%A4%A7%E5%B0%8F%E5%85%AC%E5%BC%8F%E4%B8%8E%E6%B5%AA%E8%B4%B9%E7%8E%87%E8%AE%A1%E7%AE%97%E6%89%8B%E5%86%99-latex-%E4%BB%A3%E5%85%A5"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 5.3 KV cache 大小公式与浪费率计算（手写 LaTeX + 代入）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#54-%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E4%B8%80%E6%AC%A1%E8%A7%A3%E7%A0%81%E7%9A%84%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F"><span class="nav-number">1.5.4.</span> <span class="nav-text"> 5.4 系统架构与一次解码的生命周期</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#55-%E4%B8%89%E7%A7%8D%E5%85%B1%E4%BA%AB%E5%9C%BA%E6%99%AF%E4%B8%8E%E4%B8%89%E4%B8%AA%E7%BC%96%E7%A8%8B%E5%8E%9F%E8%AF%AD"><span class="nav-number">1.5.5.</span> <span class="nav-text"> 5.5 三种共享场景与三个编程原语</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%AE%9E%E9%AA%8C%E8%AF%81%E6%8D%AE%E5%A4%8D%E7%9B%98"><span class="nav-number">1.6.</span> <span class="nav-text"> 6. 实验证据复盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#61-%E5%AE%9E%E9%AA%8C%E8%AE%BE%E7%BD%AE%E5%8E%9F%E6%96%87%E8%A1%A8-1-%E5%A4%8D%E8%BF%B0%E6%A0%B8%E5%AF%B9"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 6.1 实验设置（原文表 1 复述核对）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#62-%E5%8D%95%E6%A0%B7%E6%9C%AC%E9%87%87%E6%A0%B7%E5%8E%9F%E6%96%87-62-%E5%9B%BE-12-13"><span class="nav-number">1.6.2.</span> <span class="nav-text"> 6.2 单样本采样（原文 §6.2 &#x2F; 图 12、13）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#63-%E5%85%B1%E4%BA%AB%E6%94%B6%E7%9B%8Aparallel-sampling-%E4%B8%8E-beam-search%E5%8E%9F%E6%96%87-63"><span class="nav-number">1.6.3.</span> <span class="nav-text"> 6.3 共享收益：parallel sampling 与 beam search（原文 §6.3）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#64-shared-prefix-%E4%B8%8E-chatbot%E5%8E%9F%E6%96%87-64-65"><span class="nav-number">1.6.4.</span> <span class="nav-text"> 6.4 shared prefix 与 chatbot（原文 §6.4、§6.5）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#65-%E6%B6%88%E8%9E%8D%E5%8E%9F%E6%96%87-7"><span class="nav-number">1.6.5.</span> <span class="nav-text"> 6.5 消融（原文 §7）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#66-%E5%93%AA%E4%BA%9B%E7%BB%93%E8%AE%BA%E8%A2%AB%E5%90%8E%E7%BB%AD%E9%AA%8C%E8%AF%81-%E4%BF%AE%E6%AD%A3%E8%A7%A3%E8%AF%BB%E8%A7%86%E8%A7%92"><span class="nav-number">1.6.6.</span> <span class="nav-text"> 6.6 哪些结论被后续验证 &#x2F; 修正（解读视角）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E5%BC%80%E6%BA%90%E4%BB%93%E5%BA%93%E5%AF%BC%E8%AF%BB"><span class="nav-number">1.7.</span> <span class="nav-text"> 7. 开源仓库导读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E5%B1%80%E9%99%90%E4%B8%8E%E4%BA%89%E8%AE%AE"><span class="nav-number">1.8.</span> <span class="nav-text"> 8. 局限与争议</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#9-%E4%B8%8E%E6%9C%AC%E7%9F%A5%E8%AF%86%E5%BA%93%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="nav-number">1.9.</span> <span class="nav-text"> 9. 与本知识库的衔接</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#10-%E9%9D%A2%E8%AF%95%E8%A7%86%E8%A7%92"><span class="nav-number">1.10.</span> <span class="nav-text"> 10. 面试视角</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-06-vLLM-PagedAttention-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="vLLM-PagedAttention · 解读报告 | Yoleen的博客">
+      <meta itemprop="description" content=" 本篇是「论文解读」系列第 06 篇，方向：加速。所有数字均与 arXiv 2309.06180（SOSP 2023）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注&#39;解读视角&#39;的内容为本文推断。">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          vLLM-PagedAttention · 解读报告
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-09 17:30:00" itemprop="dateCreated datePublished" datetime="2026-09-09T17:30:00+08:00">2026-09-09</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/" itemprop="url" rel="index"><span itemprop="name">论文解读</span></a>
+        </span>
+          ，
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB/06-vLLM-PagedAttention/" itemprop="url" rel="index"><span itemprop="name">06-vLLM-PagedAttention</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>8.1k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>29 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 本篇是「论文解读」系列第 06 篇，方向：加速。所有数字均与 arXiv 2309.06180（SOSP 2023）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注'解读视角'的内容为本文推断。</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="06-vllm-pagedattention-深度解读把操作系统的虚拟内存搬进-kv-cache"><a class="markdownIt-Anchor" href="#06-vllm-pagedattention-深度解读把操作系统的虚拟内存搬进-kv-cache"></a> 06 · vLLM / PagedAttention 深度解读：把操作系统的虚拟内存搬进 KV cache</h1>
+<blockquote>
+<p>本篇是「论文解读」系列第 06 篇，方向：<strong>加速</strong>。所有数字均与 arXiv 2309.06180（SOSP 2023）PDF 原文核对；图片截取自原论文（版权归原论文作者，仅作学习解读之用）；标注&quot;解读视角&quot;的内容为本文推断。</p>
+</blockquote>
+<h2 id="1-论文档案"><a class="markdownIt-Anchor" href="#1-论文档案"></a> 1. 论文档案</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标题</td>
+<td>Efficient Memory Management for Large Language Model Serving with PagedAttention</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Woosuk Kwon*、Zhuohan Li*（共同一作）、Siyuan Zhuang、Ying Sheng、Lianmin Zheng、Cody Hao Yu、Joseph E. Gonzalez、Hao Zhang、Ion Stoica；UC Berkeley / Stanford / UC San Diego / Independent</td>
+</tr>
+<tr>
+<td>发表处</td>
+<td>SOSP '23（ACM 操作系统原理研讨会，2023-10-23~26，德国 Koblenz），同时挂 arXiv</td>
+</tr>
+<tr>
+<td>arXiv</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2309.06180">2309.06180</a>（16 页双栏）</td>
+</tr>
+<tr>
+<td>开源仓库</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/vllm-project/vllm">vllm-project/vllm</a>：<strong>Apache-2.0</strong>（截至 2025-11 约 96.7k stars，25000+ commits）</td>
+</tr>
+<tr>
+<td>权重可得性</td>
+<td>不涉及模型权重；支持 GPT / OPT / LLaMA 等任意 HF 格式模型，论文时代即覆盖超单卡显存的大模型（TP 切分）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-速览"><a class="markdownIt-Anchor" href="#2-速览"></a> 2. 速览</h2>
+<p><strong>一句话 TL;DR</strong>：vLLM 把操作系统虚拟内存的&quot;分页&quot;思想原样移植到 KV cache——逻辑块经 block table 映射到非连续的物理块、按需分配、引用计数 + copy-on-write 共享——把 KV cache 有效利用率从现有系统的 <strong>20.4%–38.2%</strong> 提到 <strong>96.3%</strong>，同延迟下吞吐较 FasterTransformer / Orca 提升 <strong>2–4×</strong>，此后成为几乎所有 LLM 推理引擎的事实标准地基。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>问题</td>
+<td>KV cache 巨大且动态伸缩、生命周期未知；现有系统按&quot;最大长度连续预分配&quot;管理，内部/外部碎片 + 过度预留浪费 60%–80% 显存，batch size 上不去；并行采样/beam search 的天然共享机会也无法利用</td>
+</tr>
+<tr>
+<td>创新</td>
+<td>① PagedAttention：在非连续分块内存上做注意力的算法；② 分页 KV cache 管理器（block table + 按需分配 + 引用计数 COW）；③ 块粒度共享贯穿 parallel sampling / beam search / shared prefix；④ 与之协同的 FCFS 抢占调度（swap/recompute）与分布式统一内存管理</td>
+</tr>
+<tr>
+<td>证据</td>
+<td>OPT-13B/66B/175B、LLaMA-13B，ShareGPT/Alpaca 真实轨迹：KV cache 有效利用率 96.3%；同时批量请求数最高 4.3×（13B ShareGPT）；共享 prefix 场景吞吐 3.58×；代价只是 attention kernel 20–26% 的额外延迟</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-背景与动机"><a class="markdownIt-Anchor" href="#3-背景与动机"></a> 3. 背景与动机</h2>
+<p><strong>Serving 为什么是 memory-bound</strong>。自回归生成一次一个 token，decode 阶段每步只算一个位置，是矩阵-向量乘（GEMV），算力用不满、瓶颈在搬数据。提升 GPU 利用率的唯一杠杆是<strong>加大 batch</strong>：权重搬运被整个 batch 摊薄。而 batch 上限由什么决定？看 13B 模型在 A100 40GB 上的显存账：权重 26GB（65%）恒定、activation 只占小头，剩下约 30%（~12GB）全部给 KV cache——<strong>KV cache 管理得好坏直接决定 batch size</strong>。</p>
+<p><img src="assets/fig1-memory-layout-throughput.png" alt="图1：13B 模型在 A100 40GB 上的显存布局（左）；现有系统 KV cache 随 batch 急剧膨胀而 vLLM 近乎线性平缓（右）" /></p>
+<p><strong>本文之前的主流做法</strong>。Orca（OSDI 2022）已解决&quot;调度粒度&quot;问题——iteration-level scheduling（后被称为 continuous batching）让请求随到随进批、完成即出批，消除排队与 padding 浪费；但它对<strong>内存</strong>仍是老办法：受深度学习框架&quot;张量必须连续存储&quot;的约束，每个请求按<strong>最大可能序列长度</strong>（如 2048）预分配一整块连续显存。FasterTransformer 干脆连细粒度调度都没有。</p>
+<p>把批处理这条线捋直（解读视角）：static batching（凑批等批，短请求陪跑长请求）→ cellular batching（EuroSys 2018，RNN 时代的细粒度批）→ Orca iteration-level scheduling（每迭代进出批）→ vLLM（内存层面跟上调度的细粒度）。Orca 把<strong>时间维度</strong>的浪费修掉了，但<strong>空间维度</strong>的浪费原封不动——调度越细，内存记账反而越难，这正是 vLLM 论文 §9 的论点：“细粒度调度让内存管理更具挑战，使本文技术更加关键”。</p>
+<p><strong>论文 §3 点名的三个具体瓶颈</strong>（每条对应一项创新）：</p>
+<ol>
+<li><strong>KV cache 太大</strong>。OPT-13B 每 token 的 KV cache = 2 × 5120 × 40 × 2 字节 = <strong>800 KB</strong>；序列上限 2048 token 时单请求最高 <strong>1.6 GB</strong>。40GB 的 A100 即使把所有显存都给 KV cache 也只能容纳几十个请求，浪费一点就少跑一批。</li>
+<li><strong>解码算法复杂且共享模式各异</strong>。parallel sampling 共享 prompt 部分（实验中占 KV cache 总量 12%），beam search 的共享比例动态变化（可省 55%），现有&quot;一请求一块连续空间&quot;根本表达不了&quot;部分共享&quot;。</li>
+<li><strong>输入输出长度未知</strong>。输出长度生成前不可知，显存可能随时耗尽，系统必须能决定&quot;抢谁的、怎么恢复&quot;——这是 OS 页面置换的同构问题。</li>
+</ol>
+<p><strong>问题的本质</strong>（解读视角）：KV cache 和传统深度学习张量有两个本质区别——<strong>它随时间动态伸缩</strong>、<strong>其长度与生命周期事先不可知</strong>——恰好是 OS 早年管理&quot;进程地址空间&quot;时面对的同款问题。OS 六十年前给过答案：虚拟内存 + 分页。这就是全文的题眼。</p>
+<h2 id="4-核心创新拆解"><a class="markdownIt-Anchor" href="#4-核心创新拆解"></a> 4. 核心创新拆解</h2>
+<h3 id="41-pagedattention允许-kv-cache-非连续存放的注意力算法"><a class="markdownIt-Anchor" href="#41-pagedattention允许-kv-cache-非连续存放的注意力算法"></a> 4.1 PagedAttention：允许 KV cache 非连续存放的注意力算法</h3>
+<ul>
+<li><strong>是什么</strong>：把每条序列的 KV cache 切成固定大小的 KV block（每块装 B 个 token 的 K/V），注意力计算改为逐块进行——先对第 j 块算出注意力分数行向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow><annotation encoding="application/x-tex">A_{ij}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span>，再与该块的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">V_j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 加权求和，最后跨块累加。</li>
+<li><strong>为什么之前不行</strong>：深度学习框架的算子假定张量连续；注意力要一次看完&quot;整条历史&quot;，历史上没人把它拆成不连续的块。</li>
+<li><strong>怎么做到</strong>：把 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow><annotation encoding="application/x-tex">a_{ij}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 的定义域从&quot;位置&quot;改成&quot;块&quot;（公式见 §5.2 式 4），kernel 按 block table 逐块取数、逐块归约。数学上与标准注意力<strong>完全等价</strong>——这是关键：不改模型输出，只改内存访问方式，所以&quot;不影响模型精度&quot;。</li>
+<li><strong>代价与权衡</strong>：kernel 要多读 block table、多分支、支持变长，实测 attention kernel 延迟比 FasterTransformer 高 <strong>20%–26%</strong>（§7.1）；B 太小并行度不足、太大内部碎片回升，默认取 B=16（§7.2）。</li>
+</ul>
+<h3 id="42-分页-kv-cache-管理器block-table-就是页表"><a class="markdownIt-Anchor" href="#42-分页-kv-cache-管理器block-table-就是页表"></a> 4.2 分页 KV cache 管理器：block table 就是页表</h3>
+<ul>
+<li><strong>是什么</strong>：GPU 显存被 block engine 预切成物理块池；每个请求持有<strong>逻辑块序列</strong>（从左到右填充），block table 记录&quot;逻辑块号 → 物理块号 + 已填充槽位数&quot;。逻辑连续、物理离散。</li>
+<li><strong>为什么之前不行</strong>：连续预分配下&quot;逻辑=物理&quot;，外部碎片（buddy 分配器凑不齐）与内部碎片（按上限预留）必然出现；实测现有系统只有 20.4%–38.2% 的 KV cache 显存在装真实 token 状态。</li>
+<li><strong>怎么做到</strong>：块等大 → 外部碎片归零；按需分配 → 只在最后一个块满时才申请新块；请求浪费被<strong>封顶在一个块内</strong>。</li>
+<li><strong>代价与权衡</strong>：一次内存间接寻址（逻辑→物理）；vLLM 通过把&quot;读块 + 算注意力&quot;、“切块 + 写块”、&quot;批量拷贝&quot;各自融进单个 kernel 来摊薄开销（§5.1）。</li>
+</ul>
+<h3 id="43-块粒度共享引用计数-copy-on-write"><a class="markdownIt-Anchor" href="#43-块粒度共享引用计数-copy-on-write"></a> 4.3 块粒度共享：引用计数 + copy-on-write</h3>
+<ul>
+<li><strong>是什么</strong>：物理块可被多个逻辑块映射（引用计数 &gt;1）。parallel sampling 中多个样本共享 prompt 块；一旦某样本要写共享块，就分配新块、拷贝旧块、引用计数减一——<strong>OS 的 fork + COW 原样复刻</strong>。beam search 的共享结构随候选淘汰动态变化，像 OS 里&quot;连环 fork 的进程树&quot;；shared prefix 则等价于 OS 的共享库（多个进程 map 同一段只读代码）。</li>
+<li><strong>为什么之前不行</strong>：连续空间无法表达&quot;这两个请求前 4 块相同、第 5 块分叉&quot;；现有系统只能靠整段 memcpy 来回拷。</li>
+<li><strong>怎么做到</strong>：共享决策完全藏在&quot;逻辑块→物理块&quot;映射层，LLM kernel 只见物理块号列表，对共享模式无感知——因此不同解码算法可以混在同一 batch 里。</li>
+<li><strong>代价与权衡</strong>：COW 只在&quot;新 token 落进旧共享块&quot;时触发，每次只拷一个块；但共享块成为热路径，引用计数管理错误会直接污染别的请求（解读视角：这是 vLLM 早期若干 correctness bug 的高发区）。</li>
+</ul>
+<h3 id="44-系统层fcfs-all-or-nothing-抢占swap-与-recompute-双恢复"><a class="markdownIt-Anchor" href="#44-系统层fcfs-all-or-nothing-抢占swap-与-recompute-双恢复"></a> 4.4 系统层：FCFS + all-or-nothing 抢占，swap 与 recompute 双恢复</h3>
+<ul>
+<li><strong>是什么</strong>：集中式调度器对请求 FCFS（防饿死）；显存耗尽时抢占最新请求，抢占粒度是<strong>序列组</strong>（同请求的多条序列 gang-scheduled，因为它们共享块）；恢复有两条路——<strong>swap</strong>（块搬去 CPU RAM）或 <strong>recompute</strong>（重算时把已生成 token 并入 prompt，一次 prefill 重建全部 KV）。</li>
+<li><strong>为什么之前不行</strong>：通用页面置换启发式（LRU 等）在这里失效——序列的所有块要么全在、要么全不在；且 LLM 有 OS 没有的选项：“重算比换出更便宜”。</li>
+<li><strong>怎么做到</strong>：all-or-nothing 淘汰 + 序列组 gang 调度；swap 空间上界 = GPU 侧 KV cache 总量（先换出的量不可能超过 GPU 上的总量）。</li>
+<li><strong>代价与权衡</strong>：FCFS 无优先级/SLO 概念，长请求会队头阻塞；swap 在小块下是海量小搬运、打不满 PCIe（§7.3），recompute 则与块大小无关且开销永不超 swap 的 20%——这也预示了后来 vLLM V1 默认 recompute 的选择。</li>
+</ul>
+<h2 id="5-方法细节"><a class="markdownIt-Anchor" href="#5-方法细节"></a> 5. 方法细节</h2>
+<h3 id="51-核心映射os-虚拟内存-pagedattention-逐概念对照本文最有教学价值的部分"><a class="markdownIt-Anchor" href="#51-核心映射os-虚拟内存-pagedattention-逐概念对照本文最有教学价值的部分"></a> 5.1 核心映射：OS 虚拟内存 ↔ PagedAttention 逐概念对照（本文最有教学价值的部分）</h3>
+<table>
+<thead>
+<tr>
+<th>OS 虚拟内存</th>
+<th>vLLM / PagedAttention</th>
+<th>一句话对应</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>进程 process</td>
+<td>请求 request（含一条或多条序列）</td>
+<td>内存记账的基本单位</td>
+</tr>
+<tr>
+<td>逻辑地址空间（连续）</td>
+<td>逻辑 KV blocks（逻辑上连续，从左到右填充）</td>
+<td>程序/请求&quot;以为&quot;自己独占连续内存</td>
+</tr>
+<tr>
+<td>物理页框 page frame</td>
+<td>物理 KV block（GPU DRAM 预切块池）</td>
+<td>真正存放数据、大小固定</td>
+</tr>
+<tr>
+<td>页表 page table</td>
+<td>block table（物理块号 + #filled）</td>
+<td>每请求一张，逐请求广播给 GPU worker</td>
+</tr>
+<tr>
+<td>页面大小 page size</td>
+<td>KV block size B（默认 16 token）</td>
+<td>太小映射开销大，太大碎片大——两边都这么劝</td>
+</tr>
+<tr>
+<td>按需调页 demand paging</td>
+<td>只预留 prompt 所需块，之后每写满一块才分配新块</td>
+<td>用多少给多少</td>
+</tr>
+<tr>
+<td>内部碎片（半页浪费）</td>
+<td>最后一个逻辑块的空槽</td>
+<td>每序列浪费封顶 ≤1 块</td>
+</tr>
+<tr>
+<td>外部碎片</td>
+<td><strong>归零</strong>：所有块等大，无需紧凑（compaction）</td>
+<td>OS 要 compaction，这里根本不需要</td>
+</tr>
+<tr>
+<td>页共享 shared page（mmap / fork）</td>
+<td>物理块共享 + 引用计数</td>
+<td>shared prefix ≈ 共享库</td>
+</tr>
+<tr>
+<td>fork + 写时复制 COW</td>
+<td>fork 原语 + 块级 COW</td>
+<td>引用计数 &gt;1 时先复制再写</td>
+</tr>
+<tr>
+<td>swap 到磁盘</td>
+<td>swap 到 CPU RAM</td>
+<td>页面出走的第二归宿</td>
+</tr>
+<tr>
+<td>缺页异常 page fault</td>
+<td>物理块耗尽 → 抢占（换出/重算）</td>
+<td>&quot;没有空闲页框了&quot;的软件版</td>
+</tr>
+<tr>
+<td>置换策略（LRU/Clock）</td>
+<td>all-or-nothing + FCFS（最新请求先被抢）</td>
+<td>利用&quot;序列所有块总是一起访问&quot;的应用语义</td>
+</tr>
+<tr>
+<td>MMU/TLB 硬件查表</td>
+<td>PagedAttention kernel 软件读 block table</td>
+<td>没有硬件帮忙，靠 kernel 融合摊开销</td>
+</tr>
+</tbody>
+</table>
+<p><strong>三点关键差异</strong>（解读视角，面试常追问）：</p>
+<ol>
+<li><strong>透明 vs 显式</strong>：OS 分页对用户进程完全透明（硬件 MMU 自动翻译）；PagedAttention 的映射必须由 kernel 显式感知——所以才有 §5.1 的三个融合 kernel。</li>
+<li><strong>异常 vs 轮询</strong>：OS 缺页是硬件异常、按页惰性处理；vLLM 的&quot;缺块&quot;发生在迭代边界，调度器提前做记账决策，粒度粗但可预测。</li>
+<li><strong>恢复手段多一个</strong>：OS 页面脏了必须写回；KV cache 可以<strong>直接重算</strong>——这是 LLM 领域独有的第三选项，论文 §8 自己也把它列为&quot;对 OS 思想的再诠释&quot;。</li>
+</ol>
+<p><img src="assets/fig5-pagedattention-blockwise.png" alt="图5：PagedAttention——query &quot;forth&quot; 对三个非连续物理块逐块计算注意力（块内并行、块间按 block table 顺序）" /></p>
+<h3 id="52-公式全部从原文重写原文式-14"><a class="markdownIt-Anchor" href="#52-公式全部从原文重写原文式-14"></a> 5.2 公式（全部从原文重写，原文式 1–4）</h3>
+<p>自回归分解（原文式 1）与 Q/K/V 投影（式 2）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>P</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>⋅</mo><mi>P</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mn>2</mn></msub><mo>∣</mo><msub><mi>x</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>⋯</mo><mi>P</mi><mo stretchy="false">(</mo><msub><mi>x</mi><mi>n</mi></msub><mo>∣</mo><msub><mi>x</mi><mn>1</mn></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false">)</mo><mo separator="true">,</mo><mspace width="2em"/><msub><mi>q</mi><mi>i</mi></msub><mo>=</mo><msub><mi>W</mi><mi>q</mi></msub><msub><mi>x</mi><mi>i</mi></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>k</mi><mi>i</mi></msub><mo>=</mo><msub><mi>W</mi><mi>k</mi></msub><msub><mi>x</mi><mi>i</mi></msub><mo separator="true">,</mo><mtext> </mtext><msub><mi>v</mi><mi>i</mi></msub><mo>=</mo><msub><mi>W</mi><mi>v</mi></msub><msub><mi>x</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">P(x) = P(x_1)\cdot P(x_2 \mid x_1)\cdots P(x_n \mid x_1, \ldots, x_{n-1}), \qquad q_i = W_q x_i,\ k_i = W_k x_i,\ v_i = W_v x_i
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.30110799999999993em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.301108em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.208331em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.980548em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">q</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.03148em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.8777699999999999em;vertical-align:-0.19444em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.151392em;"><span style="top:-2.5500000000000003em;margin-left:-0.13889em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">v</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>标准自注意力（式 3）——注意分母按位置求和、输出按位置累加：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>a</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mfrac><mrow><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msubsup><mi>q</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>k</mi><mi>j</mi></msub><mi mathvariant="normal">/</mi><msqrt><mi>d</mi></msqrt><mo stretchy="false">)</mo></mrow><mrow><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>i</mi></munderover><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msubsup><mi>q</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>k</mi><mi>t</mi></msub><mi mathvariant="normal">/</mi><msqrt><mi>d</mi></msqrt><mo stretchy="false">)</mo></mrow></mfrac><mo separator="true">,</mo><mspace width="2em"/><msub><mi>o</mi><mi>i</mi></msub><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>i</mi></munderover><msub><mi>a</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">a_{ij} = \frac{\exp(q_i^{\top} k_j / \sqrt{d})}{\sum_{t=1}^{i} \exp(q_i^{\top} k_t / \sqrt{d})}, \qquad o_i = \sum_{j=1}^{i} a_{ij} v_j
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.763494em;vertical-align:-1.154274em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.60922em;"><span style="top:-2.145436em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:-0.0000050000000000050004em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.964564em;"><span style="top:-2.40029em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.29971000000000003em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.830908em;"><span style="top:-2.4231360000000004em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.0448000000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.27686399999999994em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.03148em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.93222em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">d</span></span></span><span style="top:-2.89222em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg width='400em' height='1.08em' viewBox='0 0 400000 1080' preserveAspectRatio='xMinYMin slice'><path d='M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z'/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.10777999999999999em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.849108em;"><span style="top:-2.441336em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.258664em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.03148em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.93222em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">d</span></span></span><span style="top:-2.89222em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg width='400em' height='1.08em' viewBox='0 0 400000 1080' preserveAspectRatio='xMinYMin slice'><path d='M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z'/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.10777999999999999em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.154274em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">o</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:3.2254460000000007em;vertical-align:-1.4137769999999998em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8116690000000006em;"><span style="top:-1.872331em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.050005em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3000050000000005em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.4137769999999998em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>PagedAttention 的块状改写（式 4）：第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.85396em;vertical-align:-0.19444em;"></span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span></span></span></span> 个 KV block <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mi>j</mi></msub><mo>=</mo><mo stretchy="false">(</mo><msub><mi>k</mi><mrow><mo stretchy="false">(</mo><mi>j</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi>B</mi><mo>+</mo><mn>1</mn></mrow></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mi>k</mi><mrow><mi>j</mi><mi>B</mi></mrow></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">K_j = (k_{(j-1)B+1}, \ldots, k_{jB})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.1052em;vertical-align:-0.3551999999999999em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:-0.03148em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mbin mtight">−</span><span class="mord mtight">1</span><span class="mclose mtight">)</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.328331em;"><span style="top:-2.5500000000000003em;margin-left:-0.03148em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">V_j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span></span></span></span> 同理；分数行向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mo stretchy="false">(</mo><msub><mi>a</mi><mrow><mi>i</mi><mo separator="true">,</mo><mo stretchy="false">(</mo><mi>j</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi>B</mi><mo>+</mo><mn>1</mn></mrow></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mi>a</mi><mrow><mi>i</mi><mo separator="true">,</mo><mi>j</mi><mi>B</mi></mrow></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">A_{ij} = (a_{i,(j-1)B+1}, \ldots, a_{i,jB})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.1052em;vertical-align:-0.3551999999999999em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.34480000000000005em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mpunct mtight">,</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mbin mtight">−</span><span class="mord mtight">1</span><span class="mclose mtight">)</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3551999999999999em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.328331em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mfrac><mrow><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msubsup><mi>q</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>K</mi><mi>j</mi></msub><mi mathvariant="normal">/</mi><msqrt><mi>d</mi></msqrt><mo stretchy="false">)</mo></mrow><mrow><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mrow><mo stretchy="false">⌈</mo><mi>i</mi><mi mathvariant="normal">/</mi><mi>B</mi><mo stretchy="false">⌉</mo></mrow></munderover><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msubsup><mi>q</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>K</mi><mi>t</mi></msub><mn mathvariant="bold">1</mn><mi mathvariant="normal">/</mi><msqrt><mi>d</mi></msqrt><mo stretchy="false">)</mo></mrow></mfrac><mo separator="true">,</mo><mspace width="2em"/><msub><mi>o</mi><mi>i</mi></msub><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mrow><mo stretchy="false">⌈</mo><mi>i</mi><mi mathvariant="normal">/</mi><mi>B</mi><mo stretchy="false">⌉</mo></mrow></munderover><msub><mi>V</mi><mi>j</mi></msub><msubsup><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi mathvariant="normal">⊤</mi></msubsup></mrow><annotation encoding="application/x-tex">A_{ij} = \frac{\exp(q_i^{\top} K_j / \sqrt{d})}{\sum_{t=1}^{\lceil i/B \rceil} \exp(q_i^{\top} K_t \mathbf{1} / \sqrt{d})}, \qquad o_i = \sum_{j=1}^{\lceil i/B \rceil} V_j A_{ij}^{\top}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.82683em;vertical-align:-1.2176099999999999em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.60922em;"><span style="top:-2.11em;"><span class="pstrut" style="height:3.0279em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:-0.0000050000000000050004em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0278999999999998em;"><span style="top:-2.40029em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">⌈</span><span class="mord mathnormal mtight">i</span><span class="mord mtight">/</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span><span class="mclose mtight">⌉</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.29971000000000003em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.830908em;"><span style="top:-2.4231360000000004em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.0448000000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.27686399999999994em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathbf">1</span></span><span class="mord">/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.93222em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">d</span></span></span><span style="top:-2.89222em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg width='400em' height='1.08em' viewBox='0 0 400000 1080' preserveAspectRatio='xMinYMin slice'><path d='M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z'/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.10777999999999999em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span><span style="top:-3.2579em;"><span class="pstrut" style="height:3.0279em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.7049em;"><span class="pstrut" style="height:3.0279em;"></span><span class="mord"><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.849108em;"><span style="top:-2.441336em;margin-left:-0.03588em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.258664em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.93222em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">d</span></span></span><span style="top:-2.89222em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg width='400em' height='1.08em' viewBox='0 0 400000 1080' preserveAspectRatio='xMinYMin slice'><path d='M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z'/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.10777999999999999em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2176099999999999em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal">o</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.31166399999999994em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:3.3747820000000006em;vertical-align:-1.4137769999999998em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.9610050000000006em;"><span style="top:-1.872331em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.050005em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.386005em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">⌈</span><span class="mord mathnormal mtight">i</span><span class="mord mtight">/</span><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span><span class="mclose mtight">⌉</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.4137769999999998em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.311664em;"><span style="top:-2.5500000000000003em;margin-left:-0.22222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.899108em;"><span style="top:-2.4530000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span></span><span style="top:-3.1130000000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">⊤</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.383108em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>分母里的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mi>t</mi></msub><mn mathvariant="bold">1</mn></mrow><annotation encoding="application/x-tex">K_t \mathbf{1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathbf">1</span></span></span></span></span> 是对整块 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">K_t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.83333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2805559999999999em;"><span style="top:-2.5500000000000003em;margin-left:-0.07153em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 的逐元素点积（B 个分数一次算出）；求和上界从&quot;位置数&quot;换成&quot;块数&quot; <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mi>i</mi><mi mathvariant="normal">/</mi><mi>B</mi><mo stretchy="false">⌉</mo></mrow><annotation encoding="application/x-tex">\lceil i/B \rceil</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord mathnormal">i</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="mclose">⌉</span></span></span></span>——<strong>这就是&quot;非连续存放但数学等价&quot;的全部秘密</strong>。</p>
+<h3 id="53-kv-cache-大小公式与浪费率计算手写-latex-代入"><a class="markdownIt-Anchor" href="#53-kv-cache-大小公式与浪费率计算手写-latex-代入"></a> 5.3 KV cache 大小公式与浪费率计算（手写 LaTeX + 代入）</h3>
+<p>每 token 每层的 KV cache 字节数（K、V 各一份，故有系数 2）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>KV</mtext><mtext>per-token</mtext></msub><mo>=</mo><munder><munder><mn>2</mn><mo stretchy="true">⏟</mo></munder><mrow><mi>K</mi><mo separator="true">,</mo><mi>V</mi></mrow></munder><mo>×</mo><mtext> </mtext><msub><mi>n</mi><mtext>layers</mtext></msub><mo>×</mo><msub><mi>n</mi><mtext>heads</mtext></msub><mo>×</mo><msub><mi>d</mi><mtext>head</mtext></msub><mo>×</mo><msub><mtext>bytes</mtext><mtext>elem</mtext></msub></mrow><annotation encoding="application/x-tex">\text{KV}_{\text{per-token}} = \underbrace{2}_{K,V} \times\ n_{\text{layers}} \times n_{\text{heads}} \times d_{\text{head}} \times \text{bytes}_{\text{elem}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord text"><span class="mord">KV</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">per-token</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:2.106879em;vertical-align:-1.462439em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6444399999999999em;"><span style="top:-1.6736689999999999em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.07153em;">K</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.22222em;">V</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.64444em;"><span class="svg-align" style="top:-2.352em;"><span class="pstrut" style="height:3em;"></span><span class="stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMinYMin slice'><path d='M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z'/></svg></span><span class="brace-center" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMidYMin slice'><path d='M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z'/></svg></span><span class="brace-right" style="height:0.548em;"><svg width='400em' height='0.548em' viewBox='0 0 400000 548' preserveAspectRatio='xMaxYMin slice'><path d='M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z'/></svg></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.648em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.462439em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.8694379999999999em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">layers</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.73333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">heads</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.84444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">d</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">head</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.93858em;vertical-align:-0.24414em;"></span><span class="mord"><span class="mord text"><span class="mord">bytes</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.24196799999999993em;"><span style="top:-2.4558600000000004em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">elem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.24414em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>代入 LLaMA-13B（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>n</mi><mtext>layers</mtext></msub><mo>=</mo><mn>40</mn></mrow><annotation encoding="application/x-tex">n_{\text{layers}}=40</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.716668em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">layers</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">4</span><span class="mord">0</span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>n</mi><mtext>heads</mtext></msub><mo>=</mo><mn>40</mn></mrow><annotation encoding="application/x-tex">n_{\text{heads}}=40</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.58056em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">heads</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">4</span><span class="mord">0</span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mtext>head</mtext></msub><mo>=</mo><mn>128</mn></mrow><annotation encoding="application/x-tex">d_{\text{head}}=128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.84444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">d</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.33610799999999996em;"><span style="top:-2.5500000000000003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">head</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">1</span><span class="mord">2</span><span class="mord">8</span></span></span></span>，FP16）：</p>
+<p class='katex-block'><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>KV</mtext><mtext>per-token</mtext></msub><mo>=</mo><mn>2</mn><mo>×</mo><mn>40</mn><mo>×</mo><mn>40</mn><mo>×</mo><mn>128</mn><mo>×</mo><mn>2</mn><mtext> </mtext><mtext>B</mtext><mo>=</mo><mn>819</mn><mo separator="true" lspace="0em" rspace="0em">,</mo><mn>200</mn><mtext> </mtext><mtext>B</mtext><mo>=</mo><mn>800</mn><mtext> </mtext><mtext>KB</mtext></mrow><annotation encoding="application/x-tex">\text{KV}_{\text{per-token}} = 2 \times 40 \times 40 \times 128 \times 2\,\text{B} = 819{,}200\,\text{B} = 800\,\text{KB}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord text"><span class="mord">KV</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361079999999999em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">per-token</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">1</span><span class="mord">2</span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">B</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.8777699999999999em;vertical-align:-0.19444em;"></span><span class="mord">8</span><span class="mord">1</span><span class="mord">9</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">2</span><span class="mord">0</span><span class="mord">0</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">B</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">8</span><span class="mord">0</span><span class="mord">0</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">KB</span></span></span></span></span></span></p>
+<p>单请求（序列长度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal">L</span></span></span></span>）：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>KV</mtext><mtext>seq</mtext></msub><mo>=</mo><mn>800</mn><mtext> </mtext><mtext>KB</mtext><mo>×</mo><mi>L</mi></mrow><annotation encoding="application/x-tex">\text{KV}_{\text{seq}} = 800\,\text{KB} \times L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.969438em;vertical-align:-0.286108em;"></span><span class="mord"><span class="mord text"><span class="mord">KV</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.15139200000000003em;"><span style="top:-2.5500000000000003em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seq</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.286108em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.76666em;vertical-align:-0.08333em;"></span><span class="mord">8</span><span class="mord">0</span><span class="mord">0</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">KB</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal">L</span></span></span></span>；论文设 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>≤</mo><mn>2048</mn></mrow><annotation encoding="application/x-tex">L \le 2048</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.13597em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">2</span><span class="mord">0</span><span class="mord">4</span><span class="mord">8</span></span></span></span>，得<strong>单请求最高 1.6 GB</strong>——与论文对 OPT-13B 的算式 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>5120</mn><mo>×</mo><mn>40</mn><mo>×</mo><mn>2</mn><mo>=</mo><mn>800</mn></mrow><annotation encoding="application/x-tex">2 \times 5120 \times 40 \times 2 = 800</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">5</span><span class="mord">1</span><span class="mord">2</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:0.64444em;vertical-align:0em;"></span><span class="mord">8</span><span class="mord">0</span><span class="mord">0</span></span></span></span> KB 完全一致（5120 = 40 头 × 128 维，两者是同一道乘法）。</p>
+<p><strong>浪费率</strong>。现有系统按最大长度预留：浪费率 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mo stretchy="false">(</mo><mtext>max_len</mtext><mo>−</mo><mtext>final_len</mtext><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mtext>max_len</mtext></mrow><annotation encoding="application/x-tex">= (\text{max\_len} - \text{final\_len}) / \text{max\_len}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.36687em;vertical-align:0em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord">max_len</span></span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">final_len</span></span><span class="mclose">)</span><span class="mord">/</span><span class="mord text"><span class="mord">max_len</span></span></span></span></span>。论文图 3 的例子：请求 A 上限 2048，实际只用了 7（prompt）+ 1（当前）+ 2（预留）= 10 个槽，<strong>2038 槽纯内部碎片（99.5%）</strong>；请求 B 上限 512，507 槽从未使用。聚合实测：有效占比仅 20.4%–38.2%，即<strong>浪费 61.8%–79.6%</strong>。vLLM 的浪费被压进最后一块：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord mathnormal">L</span></span></span></span> 个 token 需要 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mi>L</mi><mi mathvariant="normal">/</mi><mi>B</mi><mo stretchy="false">⌉</mo></mrow><annotation encoding="application/x-tex">\lceil L/B \rceil</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord mathnormal">L</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="mclose">⌉</span></span></span></span> 块，浪费率 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mo stretchy="false">(</mo><mi>B</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mi>L</mi></mrow><annotation encoding="application/x-tex">\le (B-1)/L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719400000000001em;vertical-align:-0.13597em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mord">/</span><span class="mord mathnormal">L</span></span></span></span>；实测有效占比 <strong>96.3%</strong>（博客口径：waste &lt; 4%）。</p>
+<p><img src="assets/fig2-kvcache-waste-breakdown.png" alt="图2：KV cache 占用分解——三个 Orca 变体有效利用率 20.4%/26.8%/38.2%，vLLM 达 96.3%" /></p>
+<p><img src="assets/fig3-fragmentation-existing-systems.png" alt="图3：现有系统的三种浪费——请求 A 预留 2048 槽只用 10 个，2038 槽内部碎片；请求间还有 buddy 分配器造成的外部碎片" /></p>
+<h3 id="54-系统架构与一次解码的生命周期"><a class="markdownIt-Anchor" href="#54-系统架构与一次解码的生命周期"></a> 5.4 系统架构与一次解码的生命周期</h3>
+<p><img src="assets/fig4-vllm-architecture.png" alt="图4：vLLM 系统总览——集中式 Scheduler + KV Cache Manager（block tables + CPU/GPU Block Allocator），多 GPU worker 共享同一映射" /></p>
+<p>以论文图 6 的 7-token prompt 为例走一遍（块大小 B 取 4 时与图一致，vLLM 默认 B=16）：</p>
+<ol>
+<li><strong>prefill</strong>：不为 max_len 预留，只为 prompt 申请必要块——2 个逻辑块分别映射到物理块 7、1；prompt KV 用常规注意力算出，最后留 1 个空槽给解码。</li>
+<li><strong>第一次 decode</strong>：新 token 的 KV 落进最后逻辑块的空槽，更新 block table 的 #filled。</li>
+<li><strong>块满</strong>：新逻辑块诞生，分配新物理块（图中的物理块 3）并登记进 block table。</li>
+<li><strong>每迭代全局流程</strong>：调度器选批 → 为新逻辑块分配物理块 → 把整批输入拼成一条序列喂给模型 → PagedAttention kernel 按 block table 读历史 KV、写新 KV → 采样 token 回传调度器。</li>
+<li><strong>结束</strong>：请求完成后其物理块释放回池子；两个并发请求（图 7）的逻辑块在物理池里交错共存，互不需要相邻。</li>
+</ol>
+<p><strong>分布式执行</strong>（§4.6）：vLLM 支持 Megatron 式张量并行，但<strong>只保留一个集中式 KV cache manager</strong>——因为 TP 各分片处理相同的 token 序列、需要相同位置的 KV，各 worker 共享同一张 block table，只是各自存自己负责的 attention head 子集。于是内存管理信息随每迭代的控制消息广播一次即可，GPU worker 之间无需为内存同步额外通信（all-reduce 仅同步中间结果）。这个&quot;调度器单点记账&quot;的设计沿用至今。</p>
+<p><img src="assets/fig6-block-table.png" alt="图6：block table 翻译——逻辑块 0-3 映射到不连续的物理块 7/1/3/2，条目同时记录填充数" /></p>
+<h3 id="55-三种共享场景与三个编程原语"><a class="markdownIt-Anchor" href="#55-三种共享场景与三个编程原语"></a> 5.5 三种共享场景与三个编程原语</h3>
+<p>vLLM 用 <strong>fork / append / free</strong> 三个原语表达所有解码算法：fork 复制序列（共享物理块、引用计数+1），append 写入新 token（触发 COW 判定），free 删除序列（引用计数归零即释放）。论文的判断是：<strong>未来的解码算法也能由这三原语组合出来</strong>——后来的投机解码（多 draft 序列 + 验证回滚）、tree attention 在 vLLM/SGLang 里的实现确实沿用了这套抽象。</p>
+<p>第三种共享是 <strong>shared prefix</strong>：服务提供者为预定义前缀（系统提示词、few-shot 示例）预先缓存物理块，用户请求的逻辑块直接映射过去（仅末块标记 COW），prefill 只需计算用户输入部分——机制上等价于 OS 的<strong>共享库</strong>：多个进程 map 同一段只读代码页。</p>
+<p><img src="assets/fig7-parallel-sampling-cow.png" alt="图7：parallel sampling 的 COW——两样本共享 prompt 块；A1 写共享块时复制出新物理块（Ref count 2→1），A2 直接写原块" /></p>
+<p><img src="assets/fig8-beam-search-sharing.png" alt="图8：beam search 的共享树——候选淘汰后引用计数递减、释放块 2/4/5/8，新候选共享块 0/1/3（如 OS 连环 fork 的进程树）" /></p>
+<h2 id="6-实验证据复盘"><a class="markdownIt-Anchor" href="#6-实验证据复盘"></a> 6. 实验证据复盘</h2>
+<h3 id="61-实验设置原文表-1-复述核对"><a class="markdownIt-Anchor" href="#61-实验设置原文表-1-复述核对"></a> 6.1 实验设置（原文表 1 复述核对）</h3>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>13B</th>
+<th>66B</th>
+<th>175B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU</td>
+<td>A100 40GB ×1</td>
+<td>A100 ×4（160GB）</td>
+<td>A100-80GB ×8（640GB）</td>
+</tr>
+<tr>
+<td>参数显存</td>
+<td>26 GB</td>
+<td>132 GB</td>
+<td>346 GB</td>
+</tr>
+<tr>
+<td>KV cache 可用显存</td>
+<td>12 GB</td>
+<td>21 GB</td>
+<td>264 GB</td>
+</tr>
+<tr>
+<td>最大 KV cache 槽位数</td>
+<td>15.7K</td>
+<td>9.7K</td>
+<td>60.1K</td>
+</tr>
+</tbody>
+</table>
+<p>负载：ShareGPT（长）与 Alpaca（短）真实轨迹合成，ShareGPT 平均输入长 <strong>8.4×</strong>、输出长 <strong>5.8×</strong> 于 Alpaca，Poisson 到达。基线：FasterTransformer（配动态 batch 调度器）、Orca 三个变体——(Max) 按 2048 预留、(Pow2) 2 的幂上浮预留、(Oracle) 事先知道真实输出长度的<strong>不可达上界</strong>。指标：normalized latency（端到端延迟 ÷ 输出长度）随请求率的曲线——曲线&quot;翘尾&quot;越晚，可持续吞吐越高。</p>
+<h3 id="62-单样本采样原文-62-图-12-13"><a class="markdownIt-Anchor" href="#62-单样本采样原文-62-图-12-13"></a> 6.2 单样本采样（原文 §6.2 / 图 12、13）</h3>
+<p><img src="assets/fig9-basic-sampling-throughput.png" alt="图9：基础采样 normalized latency 曲线——六种&quot;模型×数据集×卡数&quot;组合，vLLM 的翘尾点全部最靠右（可持续请求率最高）" /></p>
+<p><strong>可持续请求率</strong>（同延迟水平下）：ShareGPT 上 vLLM 比 Orca (Oracle) 高 <strong>1.7×–2.7×</strong>，比 Orca (Max) 高 <strong>2.7×–8×</strong>，比 FasterTransformer 最高 <strong>22×</strong>（FT 无细粒度调度，内存管理与 Orca (Max) 同级）。摘要的总结论：<strong>比 SOTA 系统（FasterTransformer / Orca）吞吐 2–4×</strong>。</p>
+<p><strong>同时批量请求数</strong>（OPT-13B，原文图 13 数字复述）：</p>
+<table>
+<thead>
+<tr>
+<th>轨迹</th>
+<th>Orca (Max)</th>
+<th>Orca (Pow2)</th>
+<th>Orca (Oracle)</th>
+<th>vLLM</th>
+<th>vLLM/Oracle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ShareGPT（2 req/s）</td>
+<td>7.00</td>
+<td>9.81</td>
+<td>13.62</td>
+<td><strong>30.42</strong></td>
+<td>2.2×</td>
+</tr>
+<tr>
+<td>Alpaca（30 req/s）</td>
+<td>7.00</td>
+<td>43.24</td>
+<td>72.75</td>
+<td><strong>132.44</strong></td>
+<td>1.8×（4.3× vs Max）</td>
+</tr>
+</tbody>
+</table>
+<p><img src="assets/fig10-batched-requests-bars.png" alt="图10：平均同时批量请求数柱状图——内存省出来的每一 MB 都变成了并发" /></p>
+<p>反直觉点（原文 §6.2 自己指出的边界）：OPT-175B + Alpaca（图 12f）上 vLLM 对 Orca (Oracle)/(Pow2) 优势不明显——KV 显存充裕 + 序列短时，瓶颈从 memory-bound 变成 compute-bound，分页省不出新并发。</p>
+<h3 id="63-共享收益parallel-sampling-与-beam-search原文-63"><a class="markdownIt-Anchor" href="#63-共享收益parallel-sampling-与-beam-search原文-63"></a> 6.3 共享收益：parallel sampling 与 beam search（原文 §6.3）</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>Alpaca 节省显存</th>
+<th>ShareGPT 节省显存</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>parallel sampling</td>
+<td>6.1%–9.8%</td>
+<td>16.2%–30.5%</td>
+</tr>
+<tr>
+<td>beam search</td>
+<td>37.6%–55.2%</td>
+<td><strong>44.3%–66.3%</strong></td>
+</tr>
+</tbody>
+</table>
+<p>对 Orca (Oracle) 的吞吐优势随共享机会放大：OPT-13B + Alpaca 从基础采样的 <strong>1.3×</strong> 涨到 beam width=6 的 <strong>2.3×</strong>。对照现有系统：beam 候选分叉时要整段 memcpy 对方的 KV cache，vLLM 只在写进旧共享块时拷<strong>一个块</strong>。</p>
+<h3 id="64-shared-prefix-与-chatbot原文-64-65"><a class="markdownIt-Anchor" href="#64-shared-prefix-与-chatbot原文-64-65"></a> 6.4 shared prefix 与 chatbot（原文 §6.4、§6.5）</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>设置</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>共享 prefix（WMT16 英→德，LLaMA-13B）</td>
+<td>1-shot prefix（80 token）</td>
+<td>吞吐 <strong>1.67×</strong> vs Orca (Oracle)</td>
+</tr>
+<tr>
+<td></td>
+<td>5-shot prefix（341 token）</td>
+<td>吞吐 <strong>3.58×</strong> vs Orca (Oracle)</td>
+</tr>
+<tr>
+<td>Chatbot（ShareGPT 历史 + 新问题）</td>
+<td>prompt 普遍 1024 token</td>
+<td>比<strong>全部三个</strong> Orca 变体可持续率高 <strong>2×</strong></td>
+</tr>
+</tbody>
+</table>
+<p>chatbot 场景的含义：prompt 越长、共享越普遍，分页 + 共享的红利越大——这正是今天 RAG / 多轮对话 / few-shot 系统提示词的标准形态。注意 chatbot 实验里三个 Orca 变体表现趋同的原因（原文自己分析了）：prompt 已 1024 token，buddy 分配器无论如何预测输出长度都得为其预留 1024 槽——<strong>过预留的上限惩罚把三个基线拉到同一水平</strong>，而 vLLM 靠按需分配直接越过这道墙。</p>
+<h3 id="65-消融原文-7"><a class="markdownIt-Anchor" href="#65-消融原文-7"></a> 6.5 消融（原文 §7）</h3>
+<table>
+<thead>
+<tr>
+<th>消融</th>
+<th>结论</th>
+<th>数字</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>kernel 微基准</td>
+<td>PagedAttention kernel 比 FasterTransformer 的优化注意力慢</td>
+<td><strong>20%–26%</strong>（ctx 64–256、bs 8/32）</td>
+</tr>
+<tr>
+<td>block size</td>
+<td>ShareGPT 最优区间 16–128；Alpaca 上 ≥64 显著劣化（序列短于块长）</td>
+<td>默认 <strong>B=16</strong></td>
+</tr>
+<tr>
+<td>swap vs recompute</td>
+<td>小块下 swap 被 PCIe 小搬运卡死；recompute 与块大小无关，开销<strong>永不超 swap 的 20%</strong>；块 16–64 两者端到端打平</td>
+<td>两者都实现，B=16 时等价</td>
+</tr>
+</tbody>
+</table>
+<h3 id="66-哪些结论被后续验证-修正解读视角"><a class="markdownIt-Anchor" href="#66-哪些结论被后续验证-修正解读视角"></a> 6.6 哪些结论被后续验证 / 修正（解读视角）</h3>
+<ol>
+<li><strong>&quot;分页 KV cache&quot;作为范式</strong>被全面验证：SGLang、TensorRT-LLM（paged KV cache）、HF TGI、MLC、MindIE 等全部跟进，vLLM 成为工程事实标准。</li>
+<li><strong>20–26% kernel 开销</strong>被后续 kernel 工作大幅消化：FlashAttention 系内核接入 vLLM 的分块布局、FlashInfer 的 paged kernel、V1 的 piecewise CUDA graph——今天分页注意力的 kernel 开销已远小于当年，部分场景反超连续布局（长序列下省去 padding）。</li>
+<li><strong>recompute 优于 swap</strong>被 V1 引擎采纳为默认抢占恢复路径；CUDA graph 化后 swap 的 Python 控制面开销更突出。</li>
+<li><strong>FCFS 调度</strong>被修正：V0 的 FCFS + all-or-nothing 抢占对延迟 SLO 不友好，V1 改为 always-on chunked prefill（prefill 切块与 decode 混跑，防长 prompt 阻塞 decode），见 §8。</li>
+<li>**“吞吐优势不牺牲精度”**被广泛复现：PagedAttention 与标准注意力数学等价（式 4 只是重排求和顺序），论文用 GPT/OPT/LLaMA 权重直载验证零精度损失——这也是所有后续引擎敢直接采用它的根本原因。</li>
+</ol>
+<h2 id="7-开源仓库导读"><a class="markdownIt-Anchor" href="#7-开源仓库导读"></a> 7. 开源仓库导读</h2>
+<p>仓库：<a target="_blank" rel="noopener" href="https://github.com/vllm-project/vllm">vllm-project/vllm</a>（<strong>Apache-2.0</strong>；96.7k stars，2000+ 贡献者，源自 UC Berkeley Sky Computing Lab）。论文时代的实现仅 <strong>8.5K 行 Python + 2K 行 C++/CUDA</strong>；今天已是一个多硬件、多特性的大型工程。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">vllm-project/vllm/          （顶层，2025-11 核实）</span><br><span class="line">├── vllm/                    # Python 包：引擎、调度、模型执行</span><br><span class="line">│   ├── v1/                  # V1 引擎（2025 起默认）：调度器、KV cache manager、核心走路径</span><br><span class="line">│   ├── engine/  core/       # V0 引擎遗留路径（论文 §5 的 scheduler/block manager 即源于此）</span><br><span class="line">│   ├── attention/           # 各后端 attention kernel 封装</span><br><span class="line">│   ├── entrypoints/         # OpenAI 兼容 API server（LLM() 离线入口也在这里）</span><br><span class="line">│   └── model_executor/      # 模型实现（200+ HF 架构）</span><br><span class="line">├── csrc/                    # C++/CUDA 算子（论文时代 PagedAttention kernel 的后代）</span><br><span class="line">├── examples/  benchmarks/  tests/  docs/</span><br></pre></td></tr></table></figure>
+<p><strong>最小跑通路径</strong>（官方 README / docs quickstart，2025-11 核实）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">uv pip install vllm          <span class="comment"># 推荐安装方式</span></span><br><span class="line">vllm download-kernels        <span class="comment"># 预编译 kernel，加速首次启动</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 离线批量推理：LLM 类 + SamplingParams（对应论文的 frontend + engine 分层）</span></span><br><span class="line"><span class="keyword">from</span> vllm <span class="keyword">import</span> LLM, SamplingParams</span><br><span class="line"></span><br><span class="line">prompts = [<span class="string">&quot;Hello, my name is&quot;</span>, <span class="string">&quot;The future of AI is&quot;</span>]</span><br><span class="line">sampling_params = SamplingParams(temperature=<span class="number">0.8</span>, top_p=<span class="number">0.95</span>)</span><br><span class="line">llm = LLM(model=<span class="string">&quot;facebook/opt-125m&quot;</span>)     <span class="comment"># 论文评测用的正是 OPT 家族</span></span><br><span class="line">outputs = llm.generate(prompts, sampling_params)</span><br><span class="line"><span class="built_in">print</span>(outputs[<span class="number">0</span>].outputs[<span class="number">0</span>].text)</span><br></pre></td></tr></table></figure>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 在线服务：OpenAI 兼容 server，一条命令</span></span><br><span class="line">vllm serve Qwen/Qwen2.5-1.5B-Instruct</span><br><span class="line">curl http://localhost:8000/v1/completions -H <span class="string">&quot;Content-Type: application/json&quot;</span> \</span><br><span class="line">    -d <span class="string">&#x27;&#123;&quot;model&quot;: &quot;Qwen/Qwen2.5-1.5B-Instruct&quot;, &quot;prompt&quot;: &quot;San Francisco is a&quot;, &quot;max_tokens&quot;: 7&#125;&#x27;</span></span><br></pre></td></tr></table></figure>
+<p><strong>论文概念的现在时</strong>（README 核实）：PagedAttention、continuous batching、chunked prefill、prefix caching 全部是一等公民特性；attention 后端含 FlashAttention / FlashInfer / FlashMLA / Triton / TRTLLM-GEN；量化覆盖 FP8 / MXFP4 / NVFP4 / GPTQ / AWQ / GGUF；并行支持 TP / PP / DP / EP / CP；另有投机解码（n-gram、EAGLE）、结构化输出、多 LoRA、P/D 分离。硬件从 NVIDIA/AMD/Intel GPU 扩展到 TPU、Gaudi、昇腾、Apple Silicon 等（插件生态）。</p>
+<p><strong>引擎架构演进</strong>：2025-01-27 官方博客发布 <strong>V1 引擎</strong>（对 V0.2.x 教训的全面重构），v0.8.0 起 V1 成为默认。对论文读者的三个直观变化：① 调度器零开销化（去多余 Python 同步，支持 CUDA graph 模式下的 overlap 执行）；② <strong>chunked prefill 恒开</strong>——论文时代&quot;prefill 整段算&quot;的行为被改为切块与 decode 交错，TTFT 长尾显著改善；③ <strong>prefix caching 默认开启</strong>——论文 §4.4 的 shared prefix 从&quot;服务提供者手动预留物理块&quot;变成全自动。</p>
+<h2 id="8-局限与争议"><a class="markdownIt-Anchor" href="#8-局限与争议"></a> 8. 局限与争议</h2>
+<p><strong>论文自认的局限</strong>（§7、§8）：① PagedAttention kernel 有 20–26% 额外延迟，论文赌的是&quot;只影响 attention 算子、换 batch 增长&quot;划算；② block size 是两难参数（并行度 vs 碎片），16 只是对当时负载的经验最优；③ 虚拟内存思想<strong>不可泛化到任意 GPU 负载</strong>——张量形状静态的 DNN 训练、compute-bound 的非 LLM serving 上，间接寻址只会白白亏性能。</p>
+<p><strong>社区真实批评与后续争议</strong>（均已查证出处）：</p>
+<ol>
+<li><strong>continuous batching 的归属</strong>。iteration-level scheduling 是 **Orca（OSDI 2022，Yu et al.）**的原创贡献（其论文宣称比 NVIDIA Triton 高 36.9×）；“continuous batching&quot;这个流行叫法是 Anyscale 2023-06 的博客给 Orca 技术起的外号。vLLM 论文在 §2.3、§9 都明确引用并称两者&quot;互补”（Orca 管调度、vLLM 管内存），但社区传播中&quot;continuous batching = vLLM 发明&quot;的误归属长期存在。这不是论文的错，而是读二手资料的人的错——原论文反而是归因清楚的典范。</li>
+<li><strong>极端低延迟场景的边际收益</strong>。batch=1、延迟敏感（如实时语音、Agent 单流）时，没有&quot;多请求并发&quot;可换，分页省下的显存换不来吞吐，20–26% 的 kernel 开销与调度开销反而是净成本——这正是 FasterTransformer/TensorRT-LLM 在低延迟档仍有市场的原因。论文的评测全部是吞吐导向（normalized latency），没有覆盖 SLO 型负载。</li>
+<li><strong>调度策略被时代修正</strong>。FCFS + all-or-nothing 抢占在长 prompt 混合负载下会造成 decode 队头阻塞（长 prefill 独占一整个迭代）；V1 用恒开 chunked prefill 解决，并把抢占恢复默认切到 recompute。论文的调度设计是&quot;与 PagedAttention 协同的最小可行方案&quot;，不是终态。</li>
+<li><strong>SGLang 的 RadixAttention 替代路线</strong>。SGLang（NSDI 2025）用**基数树（radix tree）**管理 prefix 缓存：任意分支的公共前缀自动复用（多轮对话、agent 多次调用场景），而 vLLM 当时的 prefix cache 要求严格前缀匹配、需手动开启。SGLang v0.2 博客（2024-07）报告对 vLLM 0.5.2 最高 <strong>3.1×</strong> 吞吐（Llama-70B，prefix caching 关闭的纯底座对比；结构化/多调用负载下 NSDI 2025 论文报告对基线最高 8.3×）。值得注意：SGLang 的 KV cache <strong>同样按块分页管理</strong>——它替代的不是 PagedAttention 本身，而是&quot;共享前缀发现&quot;那一层。两条路线如今相互借鉴（vLLM V1 的 prefix caching 默认化即是对这条竞争线的回应）。</li>
+<li><strong>数字口径要分清</strong>。论文摘要的 <strong>2–4×</strong> 是对 Orca/FasterTransformer；正文最高 <strong>22×</strong> 是对无细粒度调度的 FasterTransformer；官方博客的 <strong>14×–24×</strong> 是对 HuggingFace Transformers（裸 pipeline），<strong>2.2×–2.5×</strong> 是对当时 TGI。三者基线不同，媒体传播里常被混用（顺带核对：本文评测数据集是 ShareGPT / Alpaca / WMT16，不存在所谓 TruBench 基准）。</li>
+<li><strong>早期工程的正确性代价</strong>（解读视角）：块共享 + 引用计数 + COW 把&quot;内存管理&quot;从一次性分配变成持续记账，调度器与执行器之间的状态同步是 vLLM 早期（V0 Python 调度器）大量 correctness/死锁 issue 的来源；V1 引擎重构的一个核心动机就是把记账路径做薄。</li>
+</ol>
+<h2 id="9-与本知识库的衔接"><a class="markdownIt-Anchor" href="#9-与本知识库的衔接"></a> 9. 与本知识库的衔接</h2>
+<table>
+<thead>
+<tr>
+<th>主题</th>
+<th>本库文件</th>
+<th>衔接点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>分页思想源头</td>
+<td><code>/home/yyl/ObsidianLibraries/操作系统/04-虚拟内存-地址空间.md</code></td>
+<td>本文 §5.1 映射表的左半边全部出自该章：逻辑地址空间、页表、按需调页——先读它再看 PagedAttention 会非常丝滑</td>
+</tr>
+<tr>
+<td>页与置换</td>
+<td><code>/home/yyl/ObsidianLibraries/操作系统/05-内存管理-页与置换.md</code></td>
+<td>页面置换算法（LRU/Clock）vs vLLM 的 all-or-nothing + FCFS：为什么应用语义能推翻通用启发式，是置换理论的最佳反例课</td>
+</tr>
+<tr>
+<td>内存分配器</td>
+<td><code>/home/yyl/ObsidianLibraries/操作系统/06-内存分配器.md</code></td>
+<td>Orca 假设的 buddy allocation、外部碎片从哪来、为什么等大块可以免 compaction——本文图 3 的 OS 原理注脚</td>
+</tr>
+<tr>
+<td>引擎实现层</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/教程/第1周-KVCache与PagedAttention实现层.md</code></td>
+<td>本文的直接续篇：手算 KV cache 公式（与本文 §5.3 同款）、手写迷你 block manager、Prefix Caching 哈希键 vs RadixAttention</td>
+</tr>
+<tr>
+<td>调度器实现层</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/教程/第2周-调度器与连续批处理状态机.md</code></td>
+<td>本文 §4.4/§6.6 的现代版：V1 调度器 waiting/running 状态机、chunked prefill 预算、PD 分离的由来</td>
+</tr>
+<tr>
+<td>解码算法扩展</td>
+<td><code>/home/yyl/ObsidianLibraries/模型性能优化/Stage 5-vLLM 与 SGLang 推理引擎深潜/教程/第3周-投机解码与解码加速全家桶.md</code></td>
+<td>论文的 fork/append/free 原语如何承载投机解码的多序列回滚与接受/拒绝</td>
+</tr>
+<tr>
+<td>异步服务面</td>
+<td><code>/home/yyl/ObsidianLibraries/Python语言精通/09-asyncio基础.md</code> 与 <code>/home/yyl/ObsidianLibraries/Python语言精通/10-asyncio进阶与实战.md</code></td>
+<td>FastAPI 前端 + 引擎的事件循环、OpenAI 兼容 server 的流式输出，是 asyncio 的高含金量实战样本</td>
+</tr>
+<tr>
+<td>IO 模型</td>
+<td><code>/home/yyl/ObsidianLibraries/操作系统/09-IO模型与多路复用.md</code></td>
+<td>调度器&quot;每迭代广播 block table + 收集采样结果&quot;的请求-响应节奏，本质是多路复用下的一轮事件分发</td>
+</tr>
+</tbody>
+</table>
+<h2 id="10-面试视角"><a class="markdownIt-Anchor" href="#10-面试视角"></a> 10. 面试视角</h2>
+<p><strong>Q1：算一下 LLaMA-13B、FP16、2048 上下文，单请求 KV cache 多大？由此说明推理瓶颈。</strong><br />
+答题要点：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>40</mn><mo>×</mo><mn>40</mn><mo>×</mo><mn>128</mn><mo>×</mo><mn>2</mn><mtext> </mtext><mtext>B</mtext><mo>=</mo><mn>800</mn><mtext> </mtext><mtext>KB/token</mtext></mrow><annotation encoding="application/x-tex">2 \times 40 \times 40 \times 128 \times 2\,\text{B} = 800\,\text{KB/token}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">4</span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.72777em;vertical-align:-0.08333em;"></span><span class="mord">1</span><span class="mord">2</span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222222222222222em;"></span></span><span class="base"><span class="strut" style="height:0.68333em;vertical-align:0em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">B</span></span><span class="mspace" style="margin-right:0.2777777777777778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2777777777777778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8</span><span class="mord">0</span><span class="mord">0</span><span class="mspace" style="margin-right:0.16666666666666666em;"></span><span class="mord text"><span class="mord">KB/token</span></span></span></span></span>，×2048 ≈ 1.6 GB/请求；A100 40GB 扣掉 26GB 权重只剩 ~12GB，理论最多 ~7 个 2048 长请求。追问点：GQA 会把 40 头改成 8 个 KV 头（再 ÷5）；为什么 decode 是 GEMV、为什么 memory-bound。</p>
+<p><strong>Q2：PagedAttention 和 OS 分页的映射，哪里一样、哪里不一样？</strong><br />
+要点：逻辑块/物理块=页/页框，block table=页表，按需分配=demand paging，引用计数+COW=fork+COW，swap=页面换出，块耗尽→抢占=缺页处理；三点不同：映射由 kernel 软件显式感知（无 MMU/TLB）、&quot;缺块&quot;在迭代边界可预测处理（无硬件异常）、KV 可重算而脏页必须写回。追问：为什么所有块等大能消灭外部碎片、为什么每序列浪费 ≤1 块。</p>
+<p><strong>Q3：continuous batching 是谁提出的？vLLM 的贡献边界在哪？</strong><br />
+要点：iteration-level scheduling 出自 Orca（OSDI 2022），&quot;continuous batching&quot;是 Anyscale 博客起的流行名；vLLM 论文明说两者互补——Orca 通过调度提高并行度，vLLM 通过内存利用率让更多请求装得进显存，并指出 Orca 式细粒度调度<strong>让内存管理更难</strong>，反衬 PagedAttention 的必要性。能分清这个归属说明读的是原文不是二手博客。</p>
+<p><strong>Q4：attention kernel 慢 20–26%，为什么端到端反而快 2–4×？</strong><br />
+要点：① attention 只占单步耗时的一部分，Linear/FFN 不受影响；② 有效 KV 利用率从 20.4%–38.2% → 96.3%，同时批量请求数 ×2.2（Oracle 口径），计算密度提升远大于 kernel 变慢；③ 对照 Orca (Max)（2.7×–8×）与 FasterTransformer（最高 22×）分层比较。追问：什么场景这个赌不成立（batch=1 低延迟，见 §8 争议 2）。</p>
+<p><strong>Q5：抢占后恢复，swap 还是 recompute？vLLM 为什么 swap 空间有上界？</strong><br />
+要点：recompute 把已生成 token 并入 prompt 一次 prefill 重建，开销与块大小无关、永不超 swap 的 20%（小块下 swap 是海量 PCIe 小搬运）；块 16–64 时端到端打平。swap 空间上界：换出量 ≤ GPU 上 KV 块总数（先有 GPU 上的才能换出），所以 CPU 侧缓冲可以按 GPU KV 容量封顶预算。追问：为什么抢占按序列组 gang 调度（组内共享块，拆开就漏引用计数）。</p>
+<p><strong>Q6：prefix 共享，vLLM 的方案和 SGLang RadixAttention 差在哪？</strong><br />
+要点：vLLM（论文时代）= 服务提供者预留共享前缀物理块 + 严格前缀匹配（V1 起默认自动）；RadixAttention = 基数树自动发现任意历史分支的公共前缀，多轮/agent 场景复用率高一个量级；但两者的底层 KV cache 都是分块管理——竞争在&quot;前缀发现&quot;层，不在&quot;分页&quot;层。追问：COW 在共享前缀最后一个块上的作用。</p>
+<hr />
+<p><em>上一篇：05 · BitNet-b1.58｜下一篇：无（本系列第 06 篇）</em></p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87/" rel="tag"># 论文</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-05-BitNet-b1.58-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="prev" title="BitNet-b1.58 · 解读报告">
+                  <i class="fa fa-angle-left"></i> BitNet-b1.58 · 解读报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/09/%E8%AE%BA%E6%96%87%E8%A7%A3%E8%AF%BB-07-DeepSeek-V2-MLA-%E8%A7%A3%E8%AF%BB%E6%8A%A5%E5%91%8A/" rel="next" title="DeepSeek-V2-MLA · 解读报告">
+                  DeepSeek-V2-MLA · 解读报告 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

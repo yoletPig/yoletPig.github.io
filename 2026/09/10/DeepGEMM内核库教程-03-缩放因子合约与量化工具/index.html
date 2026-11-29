@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：DeepGEMM 内核库教程(README.md) ｜ 前置：02-API全景与GEMM调用生命周期(02-API全景与GEMM调用生命周期.md) ｜ 下一篇：04-DeepJIT编译与启发式选型(04-DeepJIT编译与启…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DeepGEMM内核库教程 · 03-缩放因子合约与量化工具">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-03-%E7%BC%A9%E6%94%BE%E5%9B%A0%E5%AD%90%E5%90%88%E7%BA%A6%E4%B8%8E%E9%87%8F%E5%8C%96%E5%B7%A5%E5%85%B7/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：DeepGEMM 内核库教程(README.md) ｜ 前置：02-API全景与GEMM调用生命周期(02-API全景与GEMM调用生命周期.md) ｜ 下一篇：04-DeepJIT编译与启发式选型(04-DeepJIT编译与启…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-10T14:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.855Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="DeepGEMM">
+<meta property="article:tag" content="kernel">
+<meta property="article:tag" content="教程">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-03-%E7%BC%A9%E6%94%BE%E5%9B%A0%E5%AD%90%E5%90%88%E7%BA%A6%E4%B8%8E%E9%87%8F%E5%8C%96%E5%B7%A5%E5%85%B7/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-03-%E7%BC%A9%E6%94%BE%E5%9B%A0%E5%AD%90%E5%90%88%E7%BA%A6%E4%B8%8E%E9%87%8F%E5%8C%96%E5%B7%A5%E5%85%B7/","path":"2026/09/10/DeepGEMM内核库教程-03-缩放因子合约与量化工具/","title":"DeepGEMM内核库教程 · 03-缩放因子合约与量化工具"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>DeepGEMM内核库教程 · 03-缩放因子合约与量化工具 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#03-%E7%BC%A9%E6%94%BE%E5%9B%A0%E5%AD%90%E5%90%88%E7%BA%A6recipe-ue8m0-%E6%89%93%E5%8C%85%E4%B8%8E%E9%87%8F%E5%8C%96%E5%8F%82%E8%80%83%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.</span> <span class="nav-text"> 03 - 缩放因子合约：recipe、UE8M0 打包与量化参考实现</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E5%90%88%E7%BA%A6%E6%9C%AC%E4%BD%93docsscaling-factor-formatmd"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. 合约本体：docs&#x2F;scaling-factor-format.md</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E4%B8%A4%E6%9D%A1%E4%BE%9B%E7%BB%99%E8%B7%AF%E5%BE%84docs42-49%E7%BA%BF2"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. 两条供给路径（docs:42-49，线2）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-transform-%E5%88%86%E5%8F%91%E4%B8%8E-k-grouped-%E5%8F%98%E4%BD%93"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. transform 分发与 k-grouped 变体</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-ue8m0-%E6%89%93%E5%8C%85%E7%9A%84%E4%BD%8D%E6%93%8D%E4%BD%9Csmxx_layoutcuh182-186%E7%BA%BF1"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. UE8M0 打包的位操作（smxx_layout.cuh:182-186，线1）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E9%87%8F%E5%8C%96%E5%8F%82%E8%80%83%E5%AE%9E%E7%8E%B0deep_gemmutilsmathpy26-176observed"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. 量化参考实现（deep_gemm&#x2F;utils&#x2F;math.py:26-176，Observed）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E4%B8%89%E4%B8%AA%E5%B8%B8%E8%A7%81%E5%9D%91%E5%85%A8%E9%83%A8%E6%9D%A5%E8%87%AA%E5%AE%98%E6%96%B9%E6%96%87%E6%A1%A3%E7%A4%BA%E4%BE%8B%E7%BA%BF2"><span class="nav-number">1.8.</span> <span class="nav-text"> 6. 三个常见坑（全部来自官方文档示例，线2）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-03-%E7%BC%A9%E6%94%BE%E5%9B%A0%E5%AD%90%E5%90%88%E7%BA%A6%E4%B8%8E%E9%87%8F%E5%8C%96%E5%B7%A5%E5%85%B7/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="DeepGEMM内核库教程 · 03-缩放因子合约与量化工具 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：DeepGEMM 内核库教程(README.md) ｜ 前置：02-API全景与GEMM调用生命周期(02-API全景与GEMM调用生命周期.md) ｜ 下一篇：04-DeepJIT编译与启发式选型(04-DeepJIT编译与启…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          DeepGEMM内核库教程 · 03-缩放因子合约与量化工具
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-10 22:30:00" itemprop="dateCreated datePublished" datetime="2026-09-10T22:30:00+08:00">2026-09-10</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/DeepGEMM/" itemprop="url" rel="index"><span itemprop="name">DeepGEMM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.6k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>10 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：DeepGEMM 内核库教程(README.md) ｜ 前置：02-API全景与GEMM调用生命周期(02-API全景与GEMM调用生命周期.md) ｜ 下一篇：04-DeepJIT编译与启发式选型(04-DeepJIT编译与启…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="03-缩放因子合约recipe-ue8m0-打包与量化参考实现"><a class="markdownIt-Anchor" href="#03-缩放因子合约recipe-ue8m0-打包与量化参考实现"></a> 03 - 缩放因子合约：recipe、UE8M0 打包与量化参考实现</h1>
+<blockquote>
+<p>所属系列：DeepGEMM 内核库教程 ｜ 前置：02-API全景与GEMM调用生命周期 ｜ 下一篇：04-DeepJIT编译与启发式选型<br />
+证据基线：commit <code>5081f851</code>。证据分级：线1 机制主线／线2 合约文档／线3 工程环境。<br />
+⚠️ 一处证据勘误：计划中&quot;4 个指数打包进一个 int32 的位操作在 smxx_layout.cuh:424-432&quot;——实测该文件仅 295 行，424-432 是<strong>文档第 7.1 节的引用行号</strong>（docs/scaling-factor-format.md:424-432）；位操作真实位置为 <code>smxx_layout.cuh:182-186</code>（主 kernel）与 <code>:287-290</code>（k-grouped 变体），本文按实测行号展开。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((03 缩放因子合约))</span><br><span class="line">    recipe 三元组</span><br><span class="line">      gran_m gran_n gran_k</span><br><span class="line">      SM90 仅 128</span><br><span class="line">      SM100 支持 32 与 128</span><br><span class="line">    SF 值约束</span><br><span class="line">      必须是 2 的幂</span><br><span class="line">      设备端 trap 断言</span><br><span class="line">      round_sf 保证</span><br><span class="line">    两条供给路径</span><br><span class="line">      A float32 自动 transform</span><br><span class="line">      B int32 预打包</span><br><span class="line">      路径 B gran 为 1</span><br><span class="line">    UE8M0 打包</span><br><span class="line">      4 指数进一个 int32</span><br><span class="line">      移位 23 15 7 1</span><br><span class="line">      MN major 与 TMA 对齐</span><br><span class="line">    参考实现</span><br><span class="line">      per token channel block cast</span><br><span class="line">      ceil_to_ue8m0</span><br><span class="line">      pack 与 unpack</span><br><span class="line">      cast_back 反量化</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li>说清 <strong>SF 存储合约</strong>：recipe 三元组的语义、两种架构支持的 gran_k、每个 SF 值&quot;必须是 2 的幂&quot;的硬约束。</li>
+<li>对比<strong>两条 SF 供给路径</strong>（float32 自动 transform vs int32 预打包），知道生产环境该选哪条、代价是什么。</li>
+<li>读懂 <strong>UE8M0 打包的位操作</strong>（4 个指数进一个 int32）与 MN-major/TMA 对齐布局。</li>
+<li>会用 <code>deep_gemm/utils/math.py</code> 的<strong>参考实现</strong>做量化与反量化，把合约落到可运行代码。</li>
+</ol>
+<h2 id="1-合约本体docsscaling-factor-formatmd"><a class="markdownIt-Anchor" href="#1-合约本体docsscaling-factor-formatmd"></a> 1. 合约本体：docs/scaling-factor-format.md</h2>
+<p>这份文档是 SF 合约的权威描述（自述 source of truth 覆盖 <code>csrc/apis/layout.hpp</code>、<code>csrc/utils/layout.hpp</code> 等 9 处源码位置，<code>docs/scaling-factor-format.md:3-11</code>，线2）。要点四条：</p>
+<p><strong>① recipe 是存储粒度</strong>（<code>docs:17</code>）：<code>recipe = (gran_m, gran_n, gran_k)</code> 描述<strong>一个 SF 值覆盖多大块</strong>——SFA 的一个值覆盖 A 的 <code>gran_m × gran_k</code> 块，SFB 覆盖 <code>gran_n × gran_k</code>。注意它声明的是 SF 的存储粒度，不是计算粒度。</p>
+<p><strong>② 形状公式</strong>（<code>docs:22-23</code>）：给定 A <code>[·, M, K]</code>、B <code>[·, N, K]</code>，未变换的 SF 必须是</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">SFA: [·, ceil(M/gran_m), ceil(K/gran_k)]   dtype: float32</span><br><span class="line">SFB: [·, ceil(N/gran_n), ceil(K/gran_k)]   dtype: float32</span><br></pre></td></tr></table></figure>
+<p><code>recipe</code> 与 <code>recipe_a + recipe_b</code> 二选一（<code>docs:28</code>；<code>csrc/apis/layout.hpp:76-77</code> 的 <code>recipe_a.has_value() == recipe_b.has_value()</code> 与 <code>!= recipe.has_value()</code> 互斥断言，线1）。</p>
+<p><strong>③ gran_k 支持矩阵</strong>（<code>docs:29</code>）：<strong>SM100 支持 32 与 128，SM90 仅 128</strong>。这与 ch02 的分派联动：SM90 走 1D1D（gran_n==1）或 1D2D，1D2D 的 per-128-channel 缩放正是 ch06 的主题。</p>
+<p><strong>④ SF 值必须是精确的 2 的幂</strong>（<code>docs:31-35</code>）：位型必须为 <code>[0][8-bit 指数][23 位尾数全 0]</code>——符号位与尾数必须为零，<strong>在设备端断言</strong>：<code>DG_TRAP_ONLY_DEVICE_ASSERT((value &amp; 0x807fffffu) == 0)</code>。真实代码位置：<code>smxx_layout.cuh:178</code>（主 kernel）与 <code>:279-282</code>（k-grouped 一次断言 uint4 四分量），线1。掩码 <code>0x807fffff</code> = 符号位（0x80000000）∪ 23 位尾数（0x007fffff）——只剩 8 位指数合法（Derived，由浮点位型直接可推）。从 cast kernel 产出 SF 时传 <code>round_sf=True</code> 可保证这一点（<code>docs:35</code>）。<strong>为什么必须 2 的幂</strong>：UE8M0 只编码 8 位指数，尾数无处安放（Derived）。</p>
+<p>两个常量（<code>docs:39-40</code>）：<code>packed_sf_dtype = int32</code>（4 个 UE8M0 指数打包进一个元素）；<code>ALIGN_MN = 4</code>（TMA 要求 <code>stride(-1)</code> 16 字节对齐 = 4 个 int32）。</p>
+<h2 id="2-两条供给路径docs42-49线2"><a class="markdownIt-Anchor" href="#2-两条供给路径docs42-49线2"></a> 2. 两条供给路径（docs:42-49，线2）</h2>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th>SF dtype</th>
+<th>额外 kernel</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. 未变换 float32</strong></td>
+<td>float32</td>
+<td>有——每次 GEMM 调用都要发射一个 transform kernel</td>
+<td>原型、正确性验证</td>
+</tr>
+<tr>
+<td><strong>B. 预打包 int32（UE8M0）</strong></td>
+<td>int32</td>
+<td>无——只做布局校验</td>
+<td>生产；权重（transform 一次、缓存复用）与激活（从 cast kernel 直接产出）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>路径 B 的布局合约</strong>（<code>docs:51-63</code>，由 <code>check_sf_layout</code> 校验）：<code>[·, mn, ceil(k/(gran_k*4))]</code> int32，<strong>MN-major</strong>（<code>stride(-2)&lt;mark&gt;1</code>，MN 是连续维），<code>stride(-1)&lt;/mark&gt;align(mn,4)</code>（TMA 16 字节对齐）。内存像&quot;一列列 K-slice&quot;，每 slice 占 <code>align(mn,4)</code> 个元素，padding 只为对齐、永不读作数据（图示见 <code>docs:436-447</code>）。路径 B 还要求 <code>gran_m = gran_n = 1</code>（<code>docs:49</code>）——transform 在 MN 方向做了广播。</p>
+<p><strong>选型含义</strong>（Derived，由两路径代价直接可推）：权重 SF 用路径 B 一次变换终身缓存（文档给了 <code>fp8_einsum</code> 权重示例 <code>docs:96-121</code>）；激活侧最理想是让 cast kernel 直接吐 int32（文档 6.1 的 <code>per_token_cast_to_fp8(..., use_packed_ue8m0=True)</code> 示例，<code>docs:338-347</code>）；原型期全用路径 A 换省心。</p>
+<h2 id="3-transform-分发与-k-grouped-变体"><a class="markdownIt-Anchor" href="#3-transform-分发与-k-grouped-变体"></a> 3. transform 分发与 k-grouped 变体</h2>
+<p><strong>分发逻辑</strong>（<code>csrc/apis/layout.hpp:37-57</code>，线1；与文档分发表 <code>docs:87-92</code> 逐行一致）：</p>
+<table>
+<thead>
+<tr>
+<th>输入 dtype</th>
+<th>gran (mn,k)</th>
+<th>架构</th>
+<th>动作</th>
+<th>kernel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>float32</td>
+<td>(1,128)</td>
+<td>SM90 或 <code>disable_ue8m0_cast</code></td>
+<td>转置成 MN-major TMA 对齐 FP32</td>
+<td><code>transpose_fp32</code></td>
+</tr>
+<tr>
+<td>float32</td>
+<td>(128,128)</td>
+<td>SM90 或 <code>disable_ue8m0_cast</code></td>
+<td>只校验（SFB 场景）</td>
+<td>无</td>
+</tr>
+<tr>
+<td>float32</td>
+<td>(x, 32/128)</td>
+<td>SM100</td>
+<td>MN 广播到 1 → UE8M0 打包</td>
+<td><code>transpose_and_pack_fp32_into_ue8m0</code></td>
+</tr>
+<tr>
+<td>int32</td>
+<td>(1, 32/128)</td>
+<td>SM100</td>
+<td>只校验（已是路径 B 格式）</td>
+<td>无</td>
+</tr>
+</tbody>
+</table>
+<p>注意 <code>disable_ue8m0_cast</code> 出现在前两行的条件里（<code>layout.hpp:38,42</code>）——它让 SM100 也能收 FP32 SF，因为 SM90 系 kernel（1D2D）要求 FP32 缩放（DeepGEMM <code>README.md:66-68</code>，线2）；反之 SM100 自研 1D1D 只认 int32。任何不匹配的组合落到 <code>DG_HOST_UNREACHABLE(&quot;Unknown SF transformation&quot;)</code>（<code>layout.hpp:57</code>）。</p>
+<p><strong>k-grouped 变体</strong>（<code>layout.hpp:89-116</code>，线1）：SM90 只收 FP32 → TMA 对齐（<code>:104-105</code>）；SM100 FP32 → <code>get_k_grouped_mn_major_tma_aligned_packed_ue8m0_tensor</code>（<code>:108-109</code>）；<strong>int32 预打包仅 SM100 且 gran_k==32 时接受</strong>（<code>:112-113</code>；gran_k=128 必须给 FP32——<code>docs:221</code> 的表格同款约束）。k-grouped 的 SF 是 2D <code>[sum_sf_k, mn]</code>，每组独立打包、组边界起新 packed 行、组尾零填（<code>docs:224-231</code> 与 kernel 实现一致）。</p>
+<p><strong>设备端三个 transform kernel</strong>（<code>deep_gemm/include/deep_gemm/impls/smxx_layout.cuh</code>，线1）：</p>
+<ul>
+<li><code>transpose_fp32</code>（<code>:13-71</code>）：FP32 转置 + TMA 对齐，SM90 用。</li>
+<li><code>transpose_and_pack_fp32_into_ue8m0</code>（<code>:76-191</code>）：SM100 主力——共享内存 staging（<code>:132-159</code>）、逐 4 值打包（<code>:161-190</code>）、开头 <code>cudaGridDependencySynchronize()</code> 等 primary kernel（<code>:99</code>，PDL 链）；PSUM gap 行不早退、用 <code>is_valid_mn</code> 跳过（<code>:101-126</code>）。</li>
+<li><code>pack_fp32_into_ue8m0</code>（<code>:193-293</code>）：k-grouped 版——每 warp 负责一个 packed 行（<code>:215-219</code>），先按 <code>grouped_layout</code> 找到本行所属组与 SF 行区间（<code>:227-267</code>，PSUM 用 <code>align(prev_end, k_alignment)</code> 算组宽 <code>:245-251</code>），组间补齐 <code>num_padding_sf_rows</code>（<code>:260-261</code>），与文档 7.4 节算法一一对应（<code>docs:464-472</code>）。</li>
+</ul>
+<h2 id="4-ue8m0-打包的位操作smxx_layoutcuh182-186线1"><a class="markdownIt-Anchor" href="#4-ue8m0-打包的位操作smxx_layoutcuh182-186线1"></a> 4. UE8M0 打包的位操作（smxx_layout.cuh:182-186，线1）</h2>
+<p>4 个连续 K 位置的 FP32 SF，各取 8 位指数，按 K 序 little-endian 打进一个 int32：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// smxx_layout.cuh:171-186（载荷已在前一行断言过 2 的幂，:178）</span></span><br><span class="line"><span class="type">uint32_t</span> values[<span class="number">4</span>];                       <span class="comment">// sf[4k+0..4k+3] 的原始位型</span></span><br><span class="line"><span class="built_in">DG_TRAP_ONLY_DEVICE_ASSERT</span>((values[j] &amp; <span class="number">0x807fffffu</span>) == <span class="number">0</span>);   <span class="comment">// :178</span></span><br><span class="line"><span class="type">uint32_t</span> packed = <span class="number">0</span>;</span><br><span class="line">packed |= (values[<span class="number">0</span>] &gt;&gt; <span class="number">23u</span>);   <span class="comment">// exp of sf[4k+0] -&gt; bits [7:0]   :183</span></span><br><span class="line">packed |= (values[<span class="number">1</span>] &gt;&gt; <span class="number">15u</span>);   <span class="comment">// exp of sf[4k+1] -&gt; bits [15:8]  :184</span></span><br><span class="line">packed |= (values[<span class="number">2</span>] &gt;&gt;  <span class="number">7u</span>);   <span class="comment">// exp of sf[4k+2] -&gt; bits [23:16] :185</span></span><br><span class="line">packed |= (values[<span class="number">3</span>] &lt;&lt;  <span class="number">1u</span>);   <span class="comment">// exp of sf[4k+3] -&gt; bits [31:24] :186</span></span><br></pre></td></tr></table></figure>
+<p>逐行拆解（Derived，位运算语义直推）：FP32 位型是 <code>[sign|8 指数|23 尾数]</code>，指数在 bits[30:23]，所以 <code>&gt;&gt;23</code> 恰好把 8 位指数挪到低字节；<code>&lt;&lt;1</code> 是因为最后一个指数要放到最高字节 bits[31:24]，先左移 1 位把原 bits[7:0] 顶到 bits[8:1]，再被前面的 |= 覆盖低位。打包后 gap 行写安全有限码——注释原话 “Write safe finite scale codes for PSUM gap rows; UE8M0 0xff is NaN”（<code>:187</code>，文档同款说明在 <code>docs:462</code>）。</p>
+<p><strong>Python 参考镜像</strong>（<code>math.py</code>，Observed）：<code>pack_ue8m0_to_int</code>（<code>:19-23</code>）做 <code>(x_int &gt;&gt; 23).to(torch.uint8).view(torch.int)</code>，打包前同样断言非负且尾数为零（<code>:22</code>）；<code>unpack_ue8m0_from_int</code>（<code>:151-152</code>）反向 <code>(packed.view(torch.uint8).to(torch.int) &lt;&lt; 23).view(torch.float)</code>。CUDA 位操作与 Python 参考实现互为镜像，可用来单元互证。</p>
+<h2 id="5-量化参考实现deep_gemmutilsmathpy26-176observed"><a class="markdownIt-Anchor" href="#5-量化参考实现deep_gemmutilsmathpy26-176observed"></a> 5. 量化参考实现（deep_gemm/utils/math.py:26-176，Observed）</h2>
+<p>这组函数是<strong>纯 PyTorch 参考实现</strong>——文档与 README 明确说它慢，只用于正确性基准与测试（DeepGEMM <code>README.md:70</code>：“these may result in slower performance, but our primary focus is on optimizing the GEMM kernels themselves”，线2）。</p>
+<p><strong>上朔一层：<code>ceil_to_ue8m0</code>（<code>:13-16</code>）</strong>。把任意正浮点向上取整到 2 的幂：取指数 <code>((bits &gt;&gt; 23) &amp; 0xFF)</code>，尾数非零则指数 +1，<code>clamp(1, 254)</code> 后左移 23 位重建浮点——这一步保证了 §1 的&quot;2 的幂&quot;约束。</p>
+<p><strong>FP8 三个 cast</strong>（除数 448.0 是 FP8 e4m3 的最大可表示值——Observed 常量，Derived 解释）：</p>
+<ul>
+<li><code>per_token_cast_to_fp8</code>（<code>:26-49</code>）：<strong>per-token×gran_k 块</strong>（激活量化主力）。先 pad 到 gran_k（<code>:31-33</code>），按 <code>(m, -1, gran_k)</code> 视图取 amax（<code>:35</code>），<code>sf = amax / 448.0</code>（<code>:36</code>），<code>use_ue8m0</code> 时向上取 2 的幂（<code>:37</code>），缩放后 cast 到 e4m3（<code>:38</code>）。<code>use_packed_ue8m0=True</code> 时 SF 数补 1.0 到 4 的倍数再打包（<code>:44-48</code>）——注释解释了为什么用 1.0：<code>2^0</code> 尾数为零满足打包断言，padding 槽位永不被 kernel 读（<code>:40-43</code>）。</li>
+<li><code>per_channel_cast_to_fp8</code>（<code>:52-59</code>）：沿 dim0 分 gran_k 通道块。</li>
+<li><code>per_block_cast_to_fp8</code>（<code>:62-72</code>）：<strong>gran_k×gran_k 二维块</strong>（权重量化主力，SFB 来源），SF 形状 <code>[ceil(m/g), ceil(n/g)]</code>。</li>
+</ul>
+<p><strong>FP4 一族</strong>（除数 6.0 是 e2m1 最大值）：<code>per_token_cast_to_fp4</code>（<code>:99-125</code>）走 <code>amax/6.0</code> → <code>_quantize_to_fp4_e2m1</code>（<code>:84-96</code>，用 <code>{0.25, 0.75, 1.25, 1.75, 2.5, 3.5, 5.0}</code> 七个中点阈值把幅值映射进 <code>{0, 0.5, 1, 1.5, 2, 3, 4, 6}</code> 八档，<code>:86-87</code> 注释即档位表）→ 两个 4-bit 码拼进一个字节（<code>:113-114</code>）。<code>transpose_packed_fp4</code>（<code>:128-141</code>）处理 packed 码的转置。</p>
+<p><strong>反量化</strong>：<code>cast_back_from_fp8</code>（<code>:170-176</code>）/<code>cast_back_from_fp4</code>（<code>:155-167</code>）按 <code>group_idx = arange(n) // gran_k</code> 广播乘回 SF（先按需 unpack UE8M0），即 <code>x ≈ x_fp8 * sf</code>——用它可以直接验证你的量化链路有没有破坏精度。</p>
+<p><strong>一条完整的可运行链</strong>（Derived，由上述 API 组合）：<code>per_token_cast_to_fp8(x, use_ue8m0=True, gran_k=128, use_packed_ue8m0=True)</code> 直产路径 B 格式 SFA → 传给 <code>fp8_fp4_gemm_nt(..., recipe_b=(1,128), ...)</code> 时命中&quot;int32 只校验&quot;分支，零 transform 开销。文档 §6 的 MQA/MegaMoE 示例正是这么写的（<code>docs:338-347, 402-416</code>，线2）。</p>
+<h2 id="6-三个常见坑全部来自官方文档示例线2"><a class="markdownIt-Anchor" href="#6-三个常见坑全部来自官方文档示例线2"></a> 6. 三个常见坑（全部来自官方文档示例，线2）</h2>
+<ol>
+<li><strong>SF 不是 2 的幂</strong> → 设备端 trap（<code>smxx_layout.cuh:178</code>）。量化时永远传 <code>round_sf=True</code>（<code>docs:35</code>）或用 <code>ceil_to_ue8m0</code>。</li>
+<li><strong>路径 B 的张量被 reshape/view</strong> → MN-major 非连续 stride 被破坏，内部 permute 后 <code>stride(-2)!=1</code> 触发 <code>DG_HOST_ASSERT</code>——文档用 <code>fp8_einsum</code> 的错误示例专门警告 “Do NOT view/reshape a 2-D transform output into 3-D”（<code>docs:371-386</code>）。</li>
+<li><strong>给 Mega MoE 传 float32 SF</strong> → 直接被拒：Mega MoE 钉死 recipe <code>(1,1,32)</code> 且只收预打包 int32，没有自动 transform（<code>docs:395-396</code>；ch09 展开）。</li>
+</ol>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li><strong>合约</strong>：recipe 声明 SF 存储粒度；gran_k SM100 {32,128}、SM90 {128}；每个 SF 值必须精确 2 的幂且有设备端 trap 断言（<code>smxx_layout.cuh:178</code>）。</li>
+<li><strong>两路径</strong>：float32 自动 transform（原型）vs int32 预打包 UE8M0（生产，只校验）；路径 B 的布局是 MN-major + TMA 16 字节对齐 + gran_m=gran_n=1。</li>
+<li><strong>打包</strong>：4 个 8 位指数按移位 23/15/7/1 拼进一个 int32（<code>smxx_layout.cuh:182-186</code>），Python 镜像 <code>pack_ue8m0_to_int</code>（<code>math.py:19-23</code>）可互证。</li>
+<li><strong>参考实现</strong>：<code>math.py</code> 的 per-token/channel/block cast、UE8M0 pack/unpack、cast_back 是可运行的合约标本，<code>ceil_to_ue8m0</code> 是&quot;2 的幂&quot;约束的源头。</li>
+<li>下一章进入启动链：这些 SF 布局如何喂给 kernel 模板——04-DeepJIT编译与启发式选型。FP8 per-block 量化的训练动机延伸阅读见《论文解读》DeepSeek-V3 篇。</li>
+</ul>
+<hr />
+<p><strong>前置阅读</strong>：02-API全景与GEMM调用生命周期 ｜ <strong>下一篇</strong>：04-DeepJIT编译与启发式选型 ｜ <strong>回目录</strong>：README</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/DeepGEMM/" rel="tag"># DeepGEMM</a>
+              <a href="/tags/kernel/" rel="tag"># kernel</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-02-API%E5%85%A8%E6%99%AF%E4%B8%8EGEMM%E8%B0%83%E7%94%A8%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/" rel="prev" title="DeepGEMM内核库教程 · 02-API全景与GEMM调用生命周期">
+                  <i class="fa fa-angle-left"></i> DeepGEMM内核库教程 · 02-API全景与GEMM调用生命周期
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/10/DeepGEMM%E5%86%85%E6%A0%B8%E5%BA%93%E6%95%99%E7%A8%8B-04-DeepJIT%E7%BC%96%E8%AF%91%E4%B8%8E%E5%90%AF%E5%8F%91%E5%BC%8F%E9%80%89%E5%9E%8B/" rel="next" title="DeepGEMM内核库教程 · 04-DeepJIT编译与启发式选型">
+                  DeepGEMM内核库教程 · 04-DeepJIT编译与启发式选型 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>

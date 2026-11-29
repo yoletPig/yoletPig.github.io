@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/square-yl2.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/square-yl2.png">
+  <link rel="mask-icon" href="/images/square-yl2.png" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"yoletpig.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":5,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="所属系列：vLLM 推理服务教程(README.md) ｜ 前置：04-EngineCore主循环与统一调度(04-EngineCore主循环与统一调度.md) ｜ 下一篇：06-ModelRunner前向与采样(06-ModelRunn…">
+<meta property="og:type" content="article">
+<meta property="og:title" content="vLLM推理服务教程 · 05-KVCache与显存管理">
+<meta property="og:url" content="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-05-KVCache%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86/index.html">
+<meta property="og:site_name" content="Yoleen的博客">
+<meta property="og:description" content="所属系列：vLLM 推理服务教程(README.md) ｜ 前置：04-EngineCore主循环与统一调度(04-EngineCore主循环与统一调度.md) ｜ 下一篇：06-ModelRunner前向与采样(06-ModelRunn…">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-09-10T00:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-29T12:02:11.831Z">
+<meta property="article:author" content="Yoleen">
+<meta property="article:tag" content="vLLM">
+<meta property="article:tag" content="推理服务">
+<meta property="article:tag" content="教程">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-05-KVCache%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-05-KVCache%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86/","path":"2026/09/10/vLLM推理服务教程-05-KVCache与显存管理/","title":"vLLM推理服务教程 · 05-KVCache与显存管理"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>vLLM推理服务教程 · 05-KVCache与显存管理 | Yoleen的博客</title>
+  
+
+
+
+
+
+
+
+
+  
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+<link rel="stylesheet" href="/css/katex/katex.min.css">
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Yoleen的博客</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#05-kv-cache-%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86"><span class="nav-number">1.</span> <span class="nav-text"> 05 - KV Cache 与显存管理</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text"> 本篇知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E7%9B%AE%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text"> 本篇目标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E4%B8%A4%E5%8D%8A%E4%B8%96%E7%95%8C%E6%80%BB%E8%A7%88"><span class="nav-number">1.3.</span> <span class="nav-text"> 1. 两半世界总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E8%B0%83%E5%BA%A6%E4%BE%A7allocate_slots-%E7%9A%84%E5%9D%97%E5%B8%83%E5%B1%80%E4%B8%8E%E4%B8%89%E9%98%B6%E6%AE%B5"><span class="nav-number">1.4.</span> <span class="nav-text"> 2. 调度侧：allocate_slots 的块布局与三阶段</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E9%80%BB%E8%BE%91%E5%B1%82blockpool-%E4%B8%8E-freekvcacheblockqueue"><span class="nav-number">1.5.</span> <span class="nav-text"> 3. 逻辑层：BlockPool 与 FreeKVCacheBlockQueue</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#31-%E4%B8%80%E4%B8%AA%E5%8F%8C%E5%90%91%E9%93%BE%E8%A1%A8%E7%AE%A1%E5%85%A8%E9%83%A8%E7%A9%BA%E9%97%B2%E5%9D%97"><span class="nav-number">1.5.1.</span> <span class="nav-text"> 3.1 一个双向链表管全部空闲块</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#32-lru-%E6%B7%98%E6%B1%B0%E5%BA%8F"><span class="nav-number">1.5.2.</span> <span class="nav-text"> 3.2 LRU 淘汰序</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#33-%E5%A4%9A-group-%E5%85%B1%E4%BA%AB%E5%90%8C%E4%B8%80%E4%B8%AA-pool"><span class="nav-number">1.5.3.</span> <span class="nav-text"> 3.3 多 group 共享同一个 Pool</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-worker-%E4%BE%A7%E4%BB%8E%E5%86%85%E5%AD%98-profiling-%E5%88%B0%E5%B1%82%E7%BB%91%E5%AE%9A"><span class="nav-number">1.6.</span> <span class="nav-text"> 4. worker 侧：从内存 profiling 到层绑定</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#41-%E4%B8%80%E6%AC%A1%E6%80%A7%E5%88%86%E9%85%8D%E4%B8%8E%E5%B1%82%E7%BB%91%E5%AE%9A"><span class="nav-number">1.6.1.</span> <span class="nav-text"> 4.1 一次性分配与层绑定</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E7%89%A9%E7%90%86%E5%B1%82cumemallocator-%E4%B8%8E-sleep-%E6%A8%A1%E5%BC%8F"><span class="nav-number">1.7.</span> <span class="nav-text"> 5. 物理层：CuMemAllocator 与 sleep 模式</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#51-%E7%89%A9%E7%90%86%E9%A1%B5%E8%99%9A%E6%8B%9F%E5%86%85%E5%AD%98"><span class="nav-number">1.7.1.</span> <span class="nav-text"> 5.1 物理页虚拟内存</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#52-tag-%E5%8C%96%E5%86%85%E5%AD%98%E6%B1%A0%E4%B8%8E-sleepoffload"><span class="nav-number">1.7.2.</span> <span class="nav-text"> 5.2 tag 化内存池与 sleep&#x2F;offload</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E7%B1%BB%E5%9E%8B%E9%9D%A223-%E7%A7%8D-kv-cache-dtype-%E4%B8%8E-kvcachespec-%E5%AE%B6%E6%97%8F"><span class="nav-number">1.8.</span> <span class="nav-text"> 6. 类型面：23 种 KV cache dtype 与 KVCacheSpec 家族</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E7%AF%87%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text"> 本篇小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Yoleen"
+      src="/images/avatar.jpg">
+  <p class="site-author-name" itemprop="name">Yoleen</p>
+  <div class="site-description" itemprop="description">📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">614</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">81</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">52</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/yoletPig" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;yoletPig" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:1248619300@qq.com" title="E-Mail → mailto:1248619300@qq.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://yoletpig.github.io/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-05-KVCache%E4%B8%8E%E6%98%BE%E5%AD%98%E7%AE%A1%E7%90%86/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.jpg">
+      <meta itemprop="name" content="Yoleen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Yoleen的博客">
+      <meta itemprop="description" content="📌 双一流 CS 硕 | 语音技术 · 多模态大模型 · 自动驾驶感知 · 模型推理优化 <br>💡 记录前沿 AI 探索，分享硬核技术成长。">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="vLLM推理服务教程 · 05-KVCache与显存管理 | Yoleen的博客">
+      <meta itemprop="description" content=" 所属系列：vLLM 推理服务教程(README.md) ｜ 前置：04-EngineCore主循环与统一调度(04-EngineCore主循环与统一调度.md) ｜ 下一篇：06-ModelRunner前向与采样(06-ModelRunn…">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          vLLM推理服务教程 · 05-KVCache与显存管理
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-09-10 08:30:00" itemprop="dateCreated datePublished" datetime="2026-09-10T08:30:00+08:00">2026-09-10</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-29 20:02:11" itemprop="dateModified" datetime="2026-11-29T20:02:11+08:00">2026-11-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/vLLM/" itemprop="url" rel="index"><span itemprop="name">vLLM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-break"></span>
+    <span class="post-meta-item" title="本文字数">
+      <span class="post-meta-item-icon">
+        <i class="far fa-file-word"></i>
+      </span>
+      <span class="post-meta-item-text">本文字数：</span>
+      <span>2.1k</span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+            <div class="post-description"> 所属系列：vLLM 推理服务教程(README.md) ｜ 前置：04-EngineCore主循环与统一调度(04-EngineCore主循环与统一调度.md) ｜ 下一篇：06-ModelRunner前向与采样(06-ModelRunn…</div>
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="05-kv-cache-与显存管理"><a class="markdownIt-Anchor" href="#05-kv-cache-与显存管理"></a> 05 - KV Cache 与显存管理</h1>
+<blockquote>
+<p>所属系列：vLLM 推理服务教程 ｜ 前置：04-EngineCore主循环与统一调度 ｜ 下一篇：06-ModelRunner前向与采样<br />
+证据基线：commit <code>2e738227</code>。主战场 <code>vllm/v1/core/</code>（调度侧）、<code>vllm/v1/worker/</code>（worker 侧）、<code>vllm/device_allocator/</code>（物理层）。<br />
+PagedAttention 的&quot;分页&quot;在代码里是两半：调度器算账的逻辑块，与 CUDA 驱动管理的物理页——本章从上往下把三层都拆开。</p>
+</blockquote>
+<h2 id="本篇知识图谱"><a class="markdownIt-Anchor" href="#本篇知识图谱"></a> 本篇知识图谱</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">mindmap</span><br><span class="line">  root((KVCache与显存管理))</span><br><span class="line">    调度侧 allocate_slots</span><br><span class="line">      块布局 comp到lookahead :440</span><br><span class="line">      三阶段 :478</span><br><span class="line">      滑窗外块先释放 :576</span><br><span class="line">      前缀缓存命中</span><br><span class="line">      connector外部命中</span><br><span class="line">      watermark门控回指04章</span><br><span class="line">    逻辑层 BlockPool</span><br><span class="line">      FreeKVCacheBlockQueue 双向链表 :248</span><br><span class="line">      O1中间摘除 :251</span><br><span class="line">      LRU淘汰序 :257</span><br><span class="line">      cached_block_hash 前缀查找 :156</span><br><span class="line">      null_block占位 :161</span><br><span class="line">      group共享同一Pool :112</span><br><span class="line">    worker侧</span><br><span class="line">      _initialize_kv_caches :288</span><br><span class="line">      内存profiling :331</span><br><span class="line">      get_kv_cache_configs :344</span><br><span class="line">      单块大缓冲分配 :616</span><br><span class="line">      bind_kv_caches :435</span><br><span class="line">    物理层 CuMemAllocator</span><br><span class="line">      cuMemCreate cuMemMap :172</span><br><span class="line">      tag化内存池 :67</span><br><span class="line">      sleep offload与discard :261</span><br><span class="line">      level2保留权重 :354</span><br><span class="line">    类型面</span><br><span class="line">      23种CacheDType :44</span><br><span class="line">      KVCacheSpec 7类 :189</span><br></pre></td></tr></table></figure>
+<h2 id="本篇目标"><a class="markdownIt-Anchor" href="#本篇目标"></a> 本篇目标</h2>
+<ol>
+<li>看懂<strong>调度侧</strong> <code>allocate_slots</code> 的文档块布局与三阶段流程，及前缀缓存/KV connector 两类命中。</li>
+<li>拆清<strong>逻辑层</strong> BlockPool：双向链表 LRU、hash 前缀查找、null_block、多 group 共享。</li>
+<li>走通 <strong>worker 侧</strong>启动链：内存 profiling → <code>get_kv_cache_configs</code> → 一次性分配 → 绑定 attention 层。</li>
+<li>理解<strong>物理层</strong> CuMemAllocator 的 cuMemCreate/cuMemMap 与 tag 化 sleep/offload——sleep 模式的机制入口。</li>
+</ol>
+<h2 id="1-两半世界总览"><a class="markdownIt-Anchor" href="#1-两半世界总览"></a> 1. 两半世界总览</h2>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line">%%&#123;init: &#123;&#x27;theme&#x27;:&#x27;base&#x27;,&#x27;themeVariables&#x27;:&#123;&#x27;primaryColor&#x27;:&#x27;#eef2ff&#x27;,&#x27;primaryTextColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;primaryBorderColor&#x27;:&#x27;#6366f1&#x27;,&#x27;lineColor&#x27;:&#x27;#6366f1&#x27;,&#x27;textColor&#x27;:&#x27;#1b1b1f&#x27;,&#x27;fontSize&#x27;:&#x27;15px&#x27;&#125;&#125;&#125;%%</span><br><span class="line">flowchart TD</span><br><span class="line">    subgraph SCHED[&quot;调度侧（EngineCore 进程）&quot;]</span><br><span class="line">        KM[&quot;KVCacheManager.allocate_slots&lt;br/&gt;kv_cache_manager.py:391&quot;]</span><br><span class="line">        BP[&quot;BlockPool 逻辑块账本&lt;br/&gt;block_pool.py:107&quot;]</span><br><span class="line">        CO[&quot;KVCacheCoordinator&lt;br/&gt;多 group 共享 BlockPool :112&quot;]</span><br><span class="line">    end</span><br><span class="line">    subgraph WORKER[&quot;worker 侧（启动时一次）&quot;]</span><br><span class="line">        INIT[&quot;_initialize_kv_caches&lt;br/&gt;core.py:288-346&quot;]</span><br><span class="line">        ALLOC[&quot;allocate_kv_cache 单块大缓冲&lt;br/&gt;utils.py:596-642&quot;]</span><br><span class="line">        BIND[&quot;bind_kv_caches&lt;br/&gt;attn_utils.py:435-449&quot;]</span><br><span class="line">    end</span><br><span class="line">    subgraph PHYS[&quot;物理层（显存页）&quot;]</span><br><span class="line">        CM[&quot;CuMemAllocator&lt;br/&gt;cumem.py:62&quot;]</span><br><span class="line">        CPP[&quot;cuMemCreate / cuMemMap&lt;br/&gt;cumem_allocator.cpp:171-205&quot;]</span><br><span class="line">    end</span><br><span class="line">    KM --&gt; BP</span><br><span class="line">    BP --&gt; CO</span><br><span class="line">    INIT --&gt; ALLOC --&gt; BIND</span><br><span class="line">    ALLOC -.-&gt;|&quot;经 allocation_context&quot;| CM</span><br><span class="line">    CM --&gt; CPP</span><br></pre></td></tr></table></figure>
+<p>调度侧只在<strong>账本</strong>上分配/释放逻辑块号；worker 侧启动时把整块显存一次性分好并建立每层视图；物理层决定这些字节落在哪些物理页上、何时可被释放/回退。</p>
+<h2 id="2-调度侧allocate_slots-的块布局与三阶段"><a class="markdownIt-Anchor" href="#2-调度侧allocate_slots-的块布局与三阶段"></a> 2. 调度侧：allocate_slots 的块布局与三阶段</h2>
+<p><code>KVCacheManager.allocate_slots</code>（<code>vllm/v1/core/kv_cache_manager.py:391</code>）的 docstring 给出文档块布局（:440-456，Observed）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">| &lt; comp &gt; | &lt; new_comp &gt; | &lt; ext_comp &gt; | &lt; new &gt; | &lt; lookahead &gt; |</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>comp</code>：已算完的 token（前缀缓存/历史步）；<code>new_comp</code>：本步新命中的本地前缀缓存；<code>ext_comp</code>：KV connector 命中的<strong>外部</strong>缓存；<code>new</code>：本步要算的 token（含未验证的 draft token）；<code>lookahead</code>：前瞻位。</li>
+<li>三个阶段（:478-484）：① 释放 <code>comp</code> 中不再需要的块并检查空闲量（不够返回 None，触发 04 章的抢占）；② 处理前缀段（<code>comp+new_comp+ext_comp</code>——滑窗外块释放、滑窗内 ext 段新分配）；③ 为 <code>new+lookahead</code> 分配新块。</li>
+<li><strong>滑窗外块先释放再分配</strong>：<code>remove_skipped_blocks</code> 在正式分配前调用，注释明说&quot;Should call this function before allocating new blocks to reduce the number of evicted blocks&quot;（kv_cache_manager.py:570-579，Observed）。</li>
+<li><strong>两类命中</strong>：本地前缀缓存命中 <code>_get_local_prefix_cache_hit</code>，connector 外部命中在其后&quot;supersede&quot;更长的远程命中（scheduler.py:1145-1160，Observed，waiting 路径）。</li>
+<li>watermark 门控回指 04 章 4.2 节（kv_cache_manager.py:529-536）。</li>
+</ul>
+<h2 id="3-逻辑层blockpool-与-freekvcacheblockqueue"><a class="markdownIt-Anchor" href="#3-逻辑层blockpool-与-freekvcacheblockqueue"></a> 3. 逻辑层：BlockPool 与 FreeKVCacheBlockQueue</h2>
+<h3 id="31-一个双向链表管全部空闲块"><a class="markdownIt-Anchor" href="#31-一个双向链表管全部空闲块"></a> 3.1 一个双向链表管全部空闲块</h3>
+<p><code>BlockPool</code>（<code>vllm/v1/core/block_pool.py:107-164</code>，Observed）三件套：</p>
+<ul>
+<li><strong><code>free_block_queue</code></strong>：类型是 <code>FreeKVCacheBlockQueue</code>（定义在 <code>vllm/v1/core/kv_cache_utils.py:248</code>）。docstring 解释为何不用 deque：“to support removing a block in the middle of the queue in O(1) time”——链表指针直接挂在块对象自己的 <code>prev_free_block/next_free_block</code> 字段上（:251-255），操作不分配 Python 对象；另有假头/假尾哨兵减少分支（:281-292）。</li>
+<li><strong><code>cached_block_hash_to_block</code></strong>：block hash → block 的映射（block_pool.py:156-158），前缀缓存查找的数据结构——04 章 waiting 路径的 <code>_get_local_prefix_cache_hit</code> 查的就是它。</li>
+<li><strong><code>null_block</code></strong>：从空闲队列 pop 出的 block_id=0 占位块，“ref_cnt of null_block is not maintained, needs special care”（:161-164）——滑窗/ encoder 占位用它，永远不该被释放。</li>
+</ul>
+<h3 id="32-lru-淘汰序"><a class="markdownIt-Anchor" href="#32-lru-淘汰序"></a> 3.2 LRU 淘汰序</h3>
+<p><code>FreeKVCacheBlockQueue</code> 的顺序规则（kv_cache_utils.py:257-264，Observed）：队首是<strong>最近最少使用</strong>的块（LRU）；同一序列分配的块（last accessed 时间相同）中，hash token 更多（链尾）的排前面。释放时通过反转块顺序维持这个不变量（:263-264）。</p>
+<h3 id="33-多-group-共享同一个-pool"><a class="markdownIt-Anchor" href="#33-多-group-共享同一个-pool"></a> 3.3 多 group 共享同一个 Pool</h3>
+<p><code>KVCacheCoordinator.__init__</code>（<code>vllm/v1/core/kv_cache_coordinator.py:112-120</code>）只构造<strong>一个</strong> BlockPool，随后把它传给每个 group 的 <code>create_single_type_manager(..., block_pool=self.block_pool, ...)</code>（:122-130，Observed）——全双工 MLA、hybrid mamba 等多 KV group 场景下，所有组共用一个空闲块队列与 hash 表，跨组不重复淘汰。</p>
+<h2 id="4-worker-侧从内存-profiling-到层绑定"><a class="markdownIt-Anchor" href="#4-worker-侧从内存-profiling-到层绑定"></a> 4. worker 侧：从内存 profiling 到层绑定</h2>
+<p><code>EngineCore._initialize_kv_caches</code>（<code>vllm/v1/engine/core.py:288-346</code>，Observed）四步：</p>
+<ol>
+<li><strong>收层配置</strong>：<code>get_kv_cache_layer_configs()</code>（:292），必要时解析 mamba 块大小（:293-297）。</li>
+<li><strong>解析布局</strong>：<code>resolve_kv_cache_layout</code>（:309-319）。</li>
+<li><strong>内存 profiling</strong>：<code>determine_available_memory()</code>（:331-334）——注释：“Profiles the peak memory usage of the model to determine how much memory can be allocated for kv cache”（:331-332）。</li>
+<li><strong>生成配置</strong>：<code>get_kv_cache_configs(...)</code>（:344-346）产出每 worker 的 KVCacheConfig；随后 <code>generate_scheduler_kv_cache_config</code> 把 num_gpu_blocks 写回 <code>cache_config</code>（:358-359）——调度器账本的总块数就是这里定的；auto-fit 缩减 max_model_len 会同步回 worker（:361-368）。</li>
+</ol>
+<h3 id="41-一次性分配与层绑定"><a class="markdownIt-Anchor" href="#41-一次性分配与层绑定"></a> 4.1 一次性分配与层绑定</h3>
+<p><code>allocate_kv_cache</code>（<code>vllm/v1/worker/utils.py:596-642</code>，Observed）：</p>
+<ul>
+<li>所有 KVCacheTensor <strong>共享同一块后备缓冲</strong>——<code>assert len(sizes) == 1, &quot;KV cache tensors must share one backing allocation.&quot;</code>（:616），一次分配 <code>buf = allocate(raw_size)</code>（:621-624）；</li>
+<li>每层拿到的是这块大缓冲的<strong>视图</strong>：“layer l of block b starts at offset + l<em>layer_stride + b</em>block_stride”（:605-607），group 之间允许 overlay 同一段字节（:607）；</li>
+<li><code>allocate</code> 参数可注入自定义分配器（如 CuMemAllocator 的池，:609-610）。</li>
+</ul>
+<p>绑定在 <code>init_kv_cache</code>（<code>vllm/v1/worker/gpu/attn_utils.py:397-432</code>）：分配在 <code>allocation_context</code> 内完成（:409-429），然后 <code>bind_kv_caches</code>（:435-449）——共享层先别名（:443-444），再把每层视图 <code>bind_kv_cache_to_layers</code> 挂到 forward_context 的 attention 层上（:449，docstring “Bind per-layer KV cache views to the attention layers”）。</p>
+<h2 id="5-物理层cumemallocator-与-sleep-模式"><a class="markdownIt-Anchor" href="#5-物理层cumemallocator-与-sleep-模式"></a> 5. 物理层：CuMemAllocator 与 sleep 模式</h2>
+<h3 id="51-物理页虚拟内存"><a class="markdownIt-Anchor" href="#51-物理页虚拟内存"></a> 5.1 物理页虚拟内存</h3>
+<p><code>csrc/cumem_allocator.cpp:171-205</code>（Observed）：CUDA 路径用 <code>cuMemCreate</code> 创建物理句柄（:172），fabric 句柄不可用时回落 POSIX file descriptor（:174-179），<code>cuMemMap</code> 把物理页映射进预留的虚拟地址（:187）；ROCm 路径逐 chunk 创建/映射（:192-205）。<strong>分配（物理页）与映射（虚拟地址）分离</strong>——这正是 sleep 模式能&quot;退租&quot;显存的前提。</p>
+<h3 id="52-tag-化内存池与-sleepoffload"><a class="markdownIt-Anchor" href="#52-tag-化内存池与-sleepoffload"></a> 5.2 tag 化内存池与 sleep/offload</h3>
+<p><code>CuMemAllocator</code>（<code>vllm/device_allocator/cumem.py:62-91</code>，docstring Observed）：<code>use_memory_pool(tag)</code> 上下文里创建的张量全部带同一 tag；<code>sleep</code> 时指定 tag 的张量 offload 到 CPU，其余直接 discard；<code>wake_up</code> 时 offload 的搬回来、discard 的清空。单例约束来自 C 扩展的全局 free 回调（:84-90）。</p>
+<ul>
+<li><code>sleep(offload_tags, discardable)</code>（:261-300）：默认只 offload <code>default_tag</code>（:277-280），逐指针 <code>_put_to_sleep</code>（:299）。</li>
+<li>worker 侧 <code>Worker.sleep(level)</code>（<code>vllm/v1/worker/gpu_worker.py:351-387</code>）：<code>level==2</code> 时把&quot;weight update 不重写的参数&quot;标记为可 discard（:354-359），随后 <code>sleep_mode_backend.suspend</code>（:368），并实测释放字节数写日志（:383-387）；<code>wake_up</code>（:389-395）按 tag 恢复，<code>&quot;kv_cache&quot;</code> tag 决定是否恢复 KV cache。开关在 <code>enable_sleep_mode</code> / <code>sleep_mode_backend=&quot;cumem&quot;</code>（<code>vllm/config/model.py:390/:399</code>）。</li>
+</ul>
+<p><strong>这就是 sleep 模式的机制入口</strong>：权重走 offload tag（睡后可恢复）、KV cache 走 discard（睡后重算）——物理页级操作，不是 PyTorch 缓存层面的释放。</p>
+<h2 id="6-类型面23-种-kv-cache-dtype-与-kvcachespec-家族"><a class="markdownIt-Anchor" href="#6-类型面23-种-kv-cache-dtype-与-kvcachespec-家族"></a> 6. 类型面：23 种 KV cache dtype 与 KVCacheSpec 家族</h2>
+<ul>
+<li><strong>CacheDType</strong>（<code>vllm/config/cache.py:44-68</code>，Observed）：Literal 里恰好 <strong>23 个</strong>字面量——auto/float16/bfloat16 之后是 fp8 家族（fp8、fp8_e4m3、fp8_e5m2、fp8_inc、fp8_ds_mla、fp8_per_token_head）、nvfp4 家族（nvfp4、nvfp4_4over6、nvfp4_ds_mla）、turboquant 家族（4 个）、octave 家族（3 个）、ultraquant_4bit、int4/int8_per_token_head、mxfp4_mla。注释（:70-71）说明平台后端可运行时追加自定义 dtype。</li>
+<li><strong>KVCacheSpec 家族</strong>（<code>vllm/v1/kv_cache_interface.py</code>，Observed）：基类 <code>KVCacheSpec</code>（:189）之下有 <code>AttentionSpec</code>（:456）、<code>MLAAttentionSpec</code>（:525）、<code>HiddenStateCacheSpec</code>（:543）、<code>MambaSpec</code>（:550）、<code>HiSparsePageSpec</code>（:427）与 <code>HiSparseHotPageSpec</code>（:442）——每种注意力形态（全注意力/MLA/hybrid mamba/稀疏缓存）都有对应的&quot;页规格&quot;，allocate_slots 与 get_kv_cache_configs 按它们推导块数。</li>
+</ul>
+<h2 id="本篇小结"><a class="markdownIt-Anchor" href="#本篇小结"></a> 本篇小结</h2>
+<ul>
+<li><strong>调度侧</strong>（kv_cache_manager.py:391）：文档块布局 comp|new_comp|ext_comp|new|lookahead（:440-456），三阶段&quot;先释放滑窗外块、再算前缀段、最后分新块&quot;（:478-584）；前缀缓存与 connector 命中改写 comp 段；watermark 只门控 WAITING/PREEMPTED。</li>
+<li><strong>逻辑层</strong>（block_pool.py:107-164）：FreeKVCacheBlockQueue 双向链表 O(1) 中间摘除 + LRU 淘汰序（kv_cache_utils.py:248-264），cached_block_hash_to_block 支前缀查找，null_block 占位，全部 group 共享同一 Pool（coordinator :112-130）。</li>
+<li><strong>worker 侧</strong>（core.py:288-346）：profiling 定量 → get_kv_cache_configs → 单块大缓冲一次性分配（<a target="_blank" rel="noopener" href="http://utils.py:616">utils.py:616</a>）→ 视图绑定 attention 层（attn_utils.py:435-449）。</li>
+<li><strong>物理层</strong>（cumem.py:62-91，cumem_allocator.cpp:171-205）：物理页与虚拟映射分离；tag 化池支撑 sleep 的 offload/discard 双策略（cumem.py:261-300，gpu_worker.py:351-387）——sleep 模式的机制入口在本章，运维面在 09 章。</li>
+<li><strong>类型面</strong>：23 种 CacheDType（cache.py:44-68）+ 7 类 KVCacheSpec（kv_cache_interface.py）。</li>
+</ul>
+<blockquote>
+<p>前置：04-EngineCore主循环与统一调度 ｜ 下一篇：06-ModelRunner前向与采样 ｜ 回目录：README</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/%E6%95%99%E7%A8%8B/" rel="tag"># 教程</a>
+              <a href="/tags/%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1/" rel="tag"># 推理服务</a>
+              <a href="/tags/vLLM/" rel="tag"># vLLM</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-04-EngineCore%E4%B8%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%BB%9F%E4%B8%80%E8%B0%83%E5%BA%A6/" rel="prev" title="vLLM推理服务教程 · 04-EngineCore主循环与统一调度">
+                  <i class="fa fa-angle-left"></i> vLLM推理服务教程 · 04-EngineCore主循环与统一调度
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/09/10/vLLM%E6%8E%A8%E7%90%86%E6%9C%8D%E5%8A%A1%E6%95%99%E7%A8%8B-06-ModelRunner%E5%89%8D%E5%90%91%E4%B8%8E%E9%87%87%E6%A0%B7/" rel="next" title="vLLM推理服务教程 · 06-ModelRunner前向与采样">
+                  vLLM推理服务教程 · 06-ModelRunner前向与采样 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2023 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Yoleen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+      <span>站点总字数：</span>
+    <span title="站点总字数">1.9m</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+      <span>站点阅读时长 &asymp;</span>
+    <span title="站点阅读时长">112:59</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/pisces/" rel="noopener" target="_blank">NexT.Pisces</a> 强力驱动
+  </div><div id="site-runtime" aria-live="polite"></div>
+
+<script>
+  (() => {
+    const startedAt = new Date('2023-05-11T00:00:00+08:00').getTime();
+    const element = document.getElementById('site-runtime');
+
+    if (!element) return;
+
+    const updateRuntime = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt);
+      const days = Math.floor(elapsed / 86400000);
+      const hours = Math.floor(elapsed / 3600000) % 24;
+      const minutes = Math.floor(elapsed / 60000) % 60;
+      const seconds = Math.floor(elapsed / 1000) % 60;
+
+      element.textContent = `本站已运行 ${days} 天 ${hours} 小时 ${minutes} 分 ${seconds} 秒`;
+    };
+
+    updateRuntime();
+    setInterval(updateRuntime, 1000);
+  })();
+</script>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>
